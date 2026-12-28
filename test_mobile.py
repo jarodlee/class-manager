@@ -44,6 +44,9 @@ with tempfile.TemporaryDirectory() as temp:
     assert browser.get('/',base_url='https://unknown.example.org',headers=headers).status_code==404
     web = browser.get('/',base_url=base,headers=headers)
     assert web.status_code==200 and "nonce-" in web.headers['Content-Security-Policy']
+    # Keep the nonce-bearing script intact when Cloudflare Rocket Loader is enabled.
+    nonce = re.search(r"script-src 'nonce-([a-f0-9]+)'", web.headers['Content-Security-Policy'])[1]
+    assert f'<script data-cfasync="false" nonce="{nonce}">' in web.text
     assert '获取申请编号' in web.text and '微信内网页控制' in home()
     assert browser.post('/control',json={'op':'view'},base_url=base,headers={**headers,'Origin':'https://other.example.org'}).status_code==403
     assert call('view').json=={'state':'new'}
