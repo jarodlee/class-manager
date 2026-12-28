@@ -16,9 +16,15 @@
 </style>
 <div class="wx">
 <section class="intro">
+{% if mobile %}
+<div class="line"><strong>微信内网页控制</strong><a class="flag" href="{{mobile}}/" target="_blank" rel="noopener">打开手机版 ↗</a></div>
+<p>请老师在微信内打开 {{mobile}}/ 并申请授权。当面确认本人和网页显示的 8 位编号，核对后再授权。编号 24 小时内有效。</p>
+<p>授权只绑定当前浏览器，不核验微信身份。自申请起最多 30 天有效，换设备或清除浏览器数据后需要重新申请。</p>
+{% else %}
 <div class="line"><strong>公众号电源控制</strong><span class="flag {{'' if ready else 'waiting'}}">{{'已配置 · 以微信实测为准' if ready else '等待公众号配置'}}</span></div>
 <p>在公众号发送「申请授权 姓名」，当面核对申请人的微信回复，在下方填入 8 位编号。申请 24 小时内有效。</p>
-<p>每人可管理一个分组或一台电脑。分组权限随电脑归组自动调整。关机、重启和整组操作需在 60 秒内确认。</p>
+{% endif %}
+<p>每人可管理一个分组或一台电脑。分组权限随电脑归组自动调整。{{"所有网页操作" if mobile else "关机、重启和整组操作"}}需在 60 秒内确认。</p>
 </section>
 <div class="line"><h2>微信授权</h2><button type="button" onclick="location.reload()">刷新申请</button></div>
 {% for approved, title in [(false,'待审核'),(true,'已授权')] %}
@@ -28,7 +34,7 @@
 <form data-revision="{{user.revision}}" autocomplete="off">
 <div class="line"><strong>{{user.name}}</strong><small>用户标识 #{{user.uid[:6]}}</small></div>
 <div class="fields">
-{% if not approved %}<label>微信申请编号<input name="code" required inputmode="numeric" pattern="[0-9]{8}" maxlength="8" placeholder="向申请人核对"></label>{% endif %}
+{% if not approved %}<label>申请编号<input name="code" required inputmode="numeric" pattern="[0-9]{8}" maxlength="8" placeholder="向申请人核对"></label>{% endif %}
 <label>备注姓名<input name="alias" required maxlength="24" value="{{user.name}}"></label>
 <label>控制范围<select name="scope" required>
 <option value="">请选择范围</option>
@@ -44,8 +50,8 @@
 </form>
 {% else %}<p class="muted">{{'暂无已授权用户' if approved else '暂无待审核申请'}}</p>{% endfor %}
 {% endfor %}
-<details><summary>查看公众号指令</summary><p>我的权限　·　电脑状态　·　A1 状态　·　开机 A1　·　重启 教师机　·　学生电脑关机　·　全部开机</p>
-<p>「全部」只对本人授权范围生效。收到确认提示后按原文回复「确认 六位数字」或「取消」。操作提交后可再次查询状态。</p></details>
+{% if not mobile %}<details><summary>查看公众号指令</summary><p>我的权限　·　电脑状态　·　A1 状态　·　开机 A1　·　重启 教师机　·　学生电脑关机　·　全部开机</p>
+<p>「全部」只对本人授权范围生效。收到确认提示后按原文回复「确认 六位数字」或「取消」。操作提交后可再次查询状态。</p></details>{% endif %}
 <h2>最近记录</h2>
 {% for event in audit %}<div class="record"><small>{{event.date}}</small><b>{{event.who}}</b><span>{{event.detail}}</span></div>
 {% else %}<p class="muted">授权和操作记录会显示在这里。</p>{% endfor %}

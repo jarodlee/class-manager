@@ -1,0 +1,84 @@
+"""Synthetic end-to-end pairing with isolated server state and no network sends."""
+import os
+import re
+import tempfile
+import time
+from pathlib import Path
+
+with tempfile.TemporaryDirectory() as temp:
+    os.environ.update(WOL_CONFIG=temp, STATE_DIRECTORY=temp)
+    base = 'https://control.example.org'
+    (Path(temp)/'mobile.origin').write_text(base)
+    (Path(temp)/'password.hash').write_text('test disabled')
+    import panel as p
+
+    b = p.wechat
+    p.neigh = lambda ip: {p.macip:p.trusted}
+    wakes = []
+    p.wake = lambda d: wakes.append(d['name'])
+    admin = p.app.test_client()
+    local = 'http://'+p.host+':5000'
+    opts = dict(base_url=local, environ_base={'REMOTE_ADDR':p.macip}, headers={'Origin':local,'X-Panel':'1'})
+    browser, other = b.app.test_client(), b.app.test_client()
+    headers = {'Origin':base, 'X-Forwarded-Proto':'https', 'X-Control':'1'}
+    def call(op, client=browser, **kw):
+        return client.post('/control',base_url=base,headers=headers,json=dict(op=op,**kw))
+    def home():
+        return admin.get('/wechat', **opts).text
+    def grant(**kwargs):
+        page = home()
+        revision = re.search('data-revision="([a-f0-9]+)"', page)[1]
+        assert code not in page
+        data = dict(revision=revision, name='测试老师', code=code, scope='students',rights=['status','wake'])
+        return admin.post('/wechat/access',json={**data,**kwargs},**opts).status_code
+
+    for path in ('/state','/wechat','/class-manager/wechat','/action','/agent','/client'):
+        assert browser.get(path,base_url=base,headers=headers).status_code == 404
+    assert browser.get('/',base_url=base).status_code == 404
+    web = browser.get('/',base_url=base,headers=headers)
+    assert web.status_code==200 and "nonce-" in web.headers['Content-Security-Policy']
+    assert '获取申请编号' in web.text and '微信内网页控制' in home()
+    assert browser.post('/control',json={'op':'view'},base_url=base,headers={**headers,'Origin':'https://other.example.org'}).status_code==403
+    assert call('view').json=={'state':'new'}
+    assert call('apply',name='').status_code==400
+    response = call('apply',name='<测试>')
+    assert all(key in response.headers['Set-Cookie'] for key in ('Secure','HttpOnly','SameSite=Strict','__Host-'))
+    code = response.json['code']
+    assert response.json['state']=='pending' and '<测试>' not in home()
+    assert call('view').json['code']==code and call('view', other).json=={'state':'new'}
+    assert call('prepare',key='all',action='wake').status_code==403
+    assert grant(code='0')==403 and grant()==200
+    v = call('view')
+    assert v.json['state']=='ready' and all(x not in v.text for x in ['教师机','macs','"ip"'])
+    a = next(d for d in p.devices.values() if d['name']=='A1')
+    assert a['id'] not in v.text
+    key = next(d['key'] for d in v.json['rows'] if d['name']=='A1')
+    assert call('prepare',key=key,action='restart').status_code==403
+    assert call('prepare',key=a['id'],action='wake').status_code==403
+    ticket = call('prepare',key=key,action='wake').json['ticket']
+    assert call('confirm',other,ticket=ticket).status_code==403 and not wakes
+    assert call('confirm',ticket=ticket).json['count']==1 and wakes==['A1']
+    assert call('confirm',ticket=ticket).status_code==409
+    a.update(job=None,beat=p.now())
+    assert grant(rights=['shutdown','restart'])==200
+    assert 'online' not in call('view').text
+    ticket = call('prepare',key='all',action='shutdown').json['ticket']
+    second = next(d for d in p.devices.values() if d['name']=='A2')
+    second['beat']=p.now()
+    assert call('confirm',ticket=ticket).status_code==409 and not a['job']
+    assert grant(scope=a['id'],rights=['restart'])==200
+    assert call('prepare',key='all',action='restart').status_code==403
+    ticket = call('prepare',key=key,action='restart').json['ticket']
+    assert call('cancel').status_code==200 and call('confirm',ticket=ticket).status_code==409
+    ticket = call('prepare',key=key,action='restart').json['ticket']
+    assert grant(remove=True)==200
+    assert call('confirm',ticket=ticket).status_code==403 and call('view').json=={'state':'new'}
+    code=call('apply',name='测试').json['code']
+    assert grant()==200
+    with b.connect() as db:
+        db.execute('UPDATE users SET changed=?',(time.time()-31*86400,))
+    assert call('view').json=={'state':'new'}
+    assert call('apply',name='测试').status_code==200
+    assert call('leave').status_code==200 and call('view').json=={'state':'new'}
+    assert not any(d['job'] for d in p.devices.values())
+    print('PASS: mobile pairing, privacy, origin, cookies, target binding, replay, permissions, expiry and revocation')

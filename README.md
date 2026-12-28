@@ -59,7 +59,7 @@ go test update.go update_test.go
 
 ## 部署与使用
 
-- 创建无登录权限的 wolpanel 系统用户和组。将 panel.py、rollout.py、walls.py、wechat_bridge.py、wechat.html、index.html、mac_list.txt、ClassPowerSetup.exe、release.json、release.pub 部署到 /opt/wolpanel/。程序文件仅管理员可写。
+- 创建无登录权限的 wolpanel 系统用户和组。将 panel.py、rollout.py、walls.py、wechat_bridge.py、wechat.html、mobile.py、mobile.html、index.html、mac_list.txt、ClassPowerSetup.exe、release.json、release.pub 部署到 /opt/wolpanel/。程序文件仅管理员可写。
 - 将 deploy/ 下三个 systemd 单元复制到 /etc/systemd/system/。默认使用 /usr/bin/python3，若使用虚拟环境请修改 ExecStart，确保服务账户可访问依赖。
 - 执行以下命令。服务状态、分组变更、壁纸和下发记录保存在 /var/lib/wolpanel/，升级前请备份。
 
@@ -77,7 +77,18 @@ sudo systemctl status wolpanel.service
 
 原仓库维护者可在独立工作副本内选用 `deploy/post-commit`。确认没有自定义 hooks 路径或已有同名钩子后，用 `install -m 755 deploy/post-commit .git/hooks/post-commit` 安装。每次在 main 提交时，钩子仅向 jarodlee/class-manager 的 main 普通推送。未提交的改动不会上传。推送失败时本地提交仍保留，请核对远端后重试。
 
-## 微信公众号（可选）
+## 微信内网页控制（可选）
+
+在公众号保留原菜单与自动回复，新增全匹配关键词「电脑控制」，回复独立 HTTPS 控制页的完整链接。网页无需公众号消息推送，也不使用微信 OAuth。任何人都能打开申请页。管理员须通过其他可信渠道核对本人和本次申请编号，不能以申请人自填姓名作为身份依据。
+
+- 在 WOL_CONFIG 目录放置 mobile.origin 文件，内容为独立 HTTPS 来源，例如 `https://control.example.org`，不带端口、路径或结尾斜杠。仅管理员可写。重启服务生效。移除该文件并重启可关闭网页模式。网页模式启用时同一监听器的消息回调停用，内网微信授权页只管理当前来源的浏览器。
+- 给手机版分配独立域名，使用可信反代或隧道，只将根路径和 /control 转到 127.0.0.1:5444。原样传递 Host 和 Origin，禁止缓存，在边缘强制 HTTPS 并由代理设置 X-Forwarded-Proto。可由 CDN 设置可信 CF-Connecting-IP 以便限制申请频率。不要转发管理端口。建议对申请接口增加边缘速率限制。
+- 首次在本人手机上申请，在内网控制台「微信授权」页刷新，核对 8 位编号（24 小时有效），选定一个组或单机以及各项权限。审核成功后原页面自动刷新。授权凭据为 Secure、HttpOnly、SameSite=Strict 的浏览器 Cookie，数据库仅保存其摘要。自申请起最长 30 天有效，清除浏览数据或换浏览器需重新申请。它不能识别微信账号，退出微信或取消关注不会自动撤销权限。管理员可随时撤销，用户也可以在页面底部主动解除绑定。
+- 单台和整组电源操作均需在 60 秒内再次确认，服务端重新核对授权、任务和目标清单，提交后通过状态页核实结果。整组范围不受搜索框影响。此方式复用原有唤醒和客户端逻辑。
+
+## 公众号加密消息回调（另一种可选方式）
+
+启用消息推送前请核对平台提示。原公众号后台配置的菜单和自动回复可能失效。需要保留这些功能时请选择上面的网页模式。
 
 在内网控制台的「微信授权」页管理权限。微信用户向服务号发送「申请授权 姓名」，管理员当面核对微信中收到的 8 位编号，再指定一个分组或单台电脑，并单独授予查询、开机、重启、关机权限。每次申请有效期 24 小时。分组授权随成员变化，单机授权跟随设备。授权修改、撤销、取消关注均会使待确认操作失效。未识别的消息返回 success。
 

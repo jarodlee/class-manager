@@ -1,4 +1,5 @@
 """WeChat Official Account safe-mode callback, isolated from the LAN Flask app."""
+from mobile import Mobile, LIFETIME
 import base64
 import hashlib
 import hmac
@@ -118,6 +119,7 @@ class Bridge:
         self.app = Flask('wechat_callback', static_folder=None)
         self.app.config['MAX_CONTENT_LENGTH'] = 65536
         self.app.add_url_rule(PATH, view_func=self.callback, methods=['GET', 'POST'])
+        self.mobile = Mobile(self, GROUPS, RIGHTS)
         panel.app.add_url_rule('/wechat', view_func=self.admin)
         panel.app.add_url_rule('/wechat/access', view_func=self.access, methods=['POST'])
 
@@ -146,29 +148,31 @@ class Bridge:
 
     def admin(self):
         p, account = self.panel, self.account()
-        app = account.appid if account else ''
+        app = self.mobile.identity if self.mobile.origin else (account.appid if account else '')
         with p.lock, closing(self.connect()) as db:
-            users = db.execute("""SELECT * FROM users WHERE app=? AND (scope!='' OR changed>?)
-                                ORDER BY scope!='',changed DESC""", (app, time.time()-86400)).fetchall()
+            users = db.execute("""SELECT * FROM users WHERE app=? AND (scope!='' OR changed>?) AND changed>?
+                                ORDER BY scope!='',changed DESC""", (app, time.time()-86400, time.time()-LIFETIME if self.mobile.origin else 0)).fetchall()
             audit = db.execute("""SELECT datetime(stamp,'unixepoch','localtime') AS date,who,detail
                                 FROM audit WHERE app=? ORDER BY rowid DESC LIMIT 40""", (app,)).fetchall()
             devices = {k: d['name'] for k, d in p.devices.items() if not d['disabled']}
             return render_template('index.html', local=request.local_mac, release=p.rollout.version,
-                                   group='wechat', label='微信授权', ready=bool(account), users=users,
+                                   group='wechat', label='微信授权', ready=bool(app), mobile=self.mobile.origin, users=users,
                                    groups=GROUPS, devices=devices, rights=RIGHTS, audit=audit)
 
     def access(self):
         account = self.account()
-        if not account:
+        if not account and not self.mobile.origin:
             abort(409)
         data = request.get_json()
         if not isinstance(data, dict) or not isinstance(data.get('revision'), str):
             abort(400)
-        app, p = account.appid, self.panel
+        app, p = self.mobile.identity if self.mobile.origin else account.appid, self.panel
         with p.lock, closing(self.connect()) as db, db:
             row = db.execute('SELECT * FROM users WHERE app=? AND revision=?',
                              (app, data['revision'])).fetchone()
             if not row or (not row['scope'] and row['changed'] < time.time()-86400):
+                abort(409)
+            if self.mobile.origin and row['changed'] <= time.time()-LIFETIME:
                 abort(409)
             uid = row['uid']
             if data.get('remove') is True:
@@ -186,7 +190,8 @@ class Bridge:
                     abort(403)
                 allowed = [r for r in RIGHTS if r in rights]
                 db.execute("""UPDATE users SET name=?,scope=?,rights=?,changed=?,revision=?,code=''
-                             WHERE uid=?""", (name.strip(), scope, ','.join(allowed), int(time.time()),
+                             WHERE uid=?""", (name.strip(), scope, ','.join(allowed),
+                                               row['changed'] if self.mobile.origin else int(time.time()),
                                                secrets.token_hex(16), uid))
                 detail = '授权给 ' + name.strip() + ' · ' + self.scope_name(scope) + ' · ' + '、'.join(RIGHTS[r] for r in allowed)
             self.pending.pop(uid, None)

@@ -1,0 +1,181 @@
+"""Optional HTTPS-only browser pairing. No WeChat OAuth identity is implied."""
+import hashlib
+import re
+import secrets
+import time
+from collections import deque
+from contextlib import closing
+from pathlib import Path
+from flask import abort, jsonify, request, render_template_string
+
+COOKIE = '__Host-ClassControl'
+LIFETIME = 30 * 86400
+
+
+class Mobile:
+    def __init__(self, bridge, groups, rights):
+        self.bridge, self.groups, self.rights = bridge, groups, rights
+        self.application_times = deque()
+        self.origin = ''
+        try:
+            origin = bridge.config.with_name('mobile.origin').read_text().strip()
+        except OSError:
+            return
+        if not re.fullmatch(r'https://[a-z0-9-]+(?:\.[a-z0-9-]+)+', origin):
+            return
+        self.origin = origin
+        self.identity = 'browser@' + origin
+        self.template = Path(__file__).with_name('mobile.html').read_text()
+        bridge.app.add_url_rule('/', 'mobile', self.page)
+        bridge.app.add_url_rule('/control', 'control', self.api, methods=['POST'])
+        bridge.app.before_request(self.guard)
+        bridge.app.after_request(self.headers)
+
+    def guard(self):
+        if ('https://' + request.host != self.origin or request.path not in ('/', '/control')
+                or request.headers.get('X-Forwarded-Proto') != 'https'):
+            abort(404)
+        if request.method == 'POST':
+            if (request.headers.get('Origin') != self.origin or not request.is_json
+                    or request.headers.get('X-Control') != '1'):
+                abort(403)
+            if not request.content_length or request.content_length > 2048:
+                abort(413)
+
+    @staticmethod
+    def headers(res):
+        res.headers.update({'Cache-Control':'no-store', 'X-Frame-Options':'DENY',
+                            'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer',
+                            'Strict-Transport-Security':'max-age=31536000',
+                            'Permissions-Policy':'camera=(), microphone=(), geolocation=()'})
+        return res
+
+    def page(self):
+        nonce = secrets.token_hex(16)
+        res = self.bridge.app.make_response(render_template_string(self.template, nonce=nonce))
+        res.headers['Content-Security-Policy'] = (
+            f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
+            "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        return res
+
+    @staticmethod
+    def digest(value):
+        return hashlib.sha256(value.encode()).hexdigest()
+
+    def apply(self, db, data, now):
+        name = data.get('name')
+        if not (isinstance(name, str) and name.isprintable() and 1 <= len(name.strip()) <= 24):
+            abort(400)
+        ip = request.headers.get('CF-Connecting-IP', request.remote_addr)
+        times = self.application_times
+        while times and times[0][0] <= now - 600:
+            times.popleft()
+        if len(times) >= 80 or sum(addr == ip for _, addr in times) >= 12:
+            abort(429)
+        db.execute("DELETE FROM users WHERE app=? AND ((scope='' AND changed<=?) OR changed<=?)",
+                   (self.identity, now-86400, now-LIFETIME))
+        if db.execute("SELECT count(*) FROM users WHERE app=? AND scope=''", (self.identity,)).fetchone()[0] >= 200:
+            abort(429)
+        times.append((now, ip))
+        token = secrets.token_hex(32)
+        uid = self.digest(token)
+        code = str(secrets.randbelow(90000000)+10000000)
+        db.execute("INSERT INTO users VALUES (?,?,?,?,'','',?,?)",
+                   (self.identity, uid, name.strip(), code, now, secrets.token_hex(16)))
+        self.bridge.log(db, self.identity, name.strip()+' #'+uid[:6], '浏览器申请授权')
+        res = jsonify(state='pending', code=code, name=name.strip())
+        res.set_cookie(COOKIE, token, max_age=LIFETIME, secure=True, httponly=True, samesite='Strict', path='/')
+        return res
+
+    def api(self):
+        b, data = self.bridge, request.get_json()
+        if not isinstance(data, dict):
+            abort(400)
+        op = data.get('op')
+        uid = self.digest(request.cookies.get(COOKIE, ''))
+        now = int(time.time())
+        with b.panel.lock, closing(b.connect()) as db, db:
+            row = db.execute('SELECT * FROM users WHERE app=? AND uid=?', (self.identity, uid)).fetchone()
+            if row and row['changed'] <= now - (LIFETIME if row['scope'] else 86400):
+                db.execute('DELETE FROM users WHERE uid=?', (uid,))
+                b.pending.pop(uid, None)
+                row = None
+            if op == 'leave':
+                if row:
+                    db.execute('DELETE FROM users WHERE uid=?', (uid,))
+                    b.pending.pop(uid, None)
+                    b.log(db, self.identity, row['name']+' #'+uid[:6], '解除浏览器绑定')
+                res = jsonify(state='new')
+                res.delete_cookie(COOKIE, secure=True, httponly=True, samesite='Strict', path='/')
+                return res
+            if not row:
+                if op == 'apply':
+                    return self.apply(db, data, now)
+                if op == 'view':
+                    return jsonify(state='new')
+                abort(403)
+            if not row['scope']:
+                if op != 'view':
+                    abort(403)
+                return jsonify(state='pending', code=row['code'], name=row['name'])
+            return self.authorized(db, row, data)
+
+    def authorized(self, db, row, data):
+        b, p = self.bridge, self.bridge.panel
+        uid, rights, scope = row['uid'], row['rights'].split(','), row['scope']
+        p.last_view = p.now()
+        grouped = scope in self.groups
+        rows = p.group_devices(scope) if grouped else {scope: p.devices.get(scope)}
+        devices = {self.digest(uid+d['id'])[:24]: d for d in rows.values() if d and not d['disabled']}
+        op = data.get('op')
+        if op == 'view':
+            items = []
+            for key, d in devices.items():
+                p.refresh(d)
+                item = dict(key=key, name=d['name'])
+                if 'status' in rights:
+                    item.update(online=p.online(d), managed=p.managed(d),
+                                busy=bool(d['job'] or p.rollout.busy(d)), note=d['note'])
+                items.append(item)
+            return jsonify(state='ready', name=row['name'], scope=b.scope_name(scope),
+                           grouped=grouped, rights=rights, rows=items, fresh=p.now()-p.checked_at < 25)
+        if op == 'cancel':
+            b.pending.pop(uid, None)
+            return jsonify(ok=True)
+        if op == 'confirm':
+            item = b.pending.pop(uid, None)
+            if (not item or item['until'] < time.monotonic() or item['revision'] != row['revision']
+                    or item['ticket'] != data.get('ticket')):
+                abort(409)
+            action, key = item['action'], item['key']
+        elif op == 'prepare':
+            action, key = data.get('action'), data.get('key')
+        else:
+            abort(400)
+        if action not in ('wake', 'shutdown', 'restart') or action not in rights:
+            abort(403)
+        if key == 'all' and grouped:
+            selected = list(devices.values())
+        elif isinstance(key, str) and key in devices:
+            selected = [devices[key]]
+        else:
+            abort(403)
+        targets = p.power_targets(action, selected)
+        snapshot = sorted((d['id'], d['name']) for d in targets)
+        if not snapshot:
+            return jsonify(error='没有可执行的电脑。请核对在线状态、客户端和正在进行的任务。'), 409
+        title = b.scope_name(scope) if key == 'all' else selected[0]['name']
+        desc = self.rights[action] + ' · ' + title
+        who = row['name'] + ' #' + uid[:6]
+        if op == 'prepare':
+            ticket = secrets.token_hex(24)
+            b.pending[uid] = dict(ticket=ticket, action=action, key=key, targets=snapshot,
+                                  revision=row['revision'], until=time.monotonic()+60)
+            b.log(db, self.identity, who, desc + ' · 待确认')
+            return jsonify(ticket=ticket, names=[d['name'] for d in targets], total=len(selected), title=desc)
+        if snapshot != item['targets']:
+            b.log(db, self.identity, who, desc + ' · 清单变更，已取消')
+            abort(409)
+        count = p.queue_power(action, targets, 'mobile-'+uid[:8])
+        b.log(db, self.identity, who, desc + f' · 提交 {count}/{len(targets)} 台')
+        return jsonify(count=count, total=len(targets))

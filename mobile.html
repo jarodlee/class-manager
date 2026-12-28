@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f4f7fb">
+<title>电脑控制</title>
+<style nonce="{{nonce}}">
+*{box-sizing:border-box}body{font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;background:#f4f7fb;color:#142c44;margin:0}main{width:min(94%,680px);margin:auto;padding:28px 6px max(38px,env(safe-area-inset-bottom))}header,.line,.buttons{display:flex;align-items:center;justify-content:space-between;gap:8px}header{margin-bottom:20px}h1,h2,p{margin:0}h1{font-size:26px;letter-spacing:-.5px}h2{font-size:18px;overflow-wrap:anywhere}p,small{color:#506781;overflow-wrap:anywhere}p{margin:8px 0 15px}small{font-size:13px}input,button{font:inherit;font-size:16px;color:inherit;border-radius:12px;min-height:46px;border:1px solid #d6e0ed;background:#fff;padding:10px 14px}input{width:100%;margin:7px 0 15px}button{cursor:pointer;font-weight:550}button:disabled{opacity:.46;cursor:default}button.main{background:#1462c8;color:white;border-color:#1462c8}button.text{background:none;border:none;font-size:14px;color:#426387;padding:8px}button.red{color:#aa3133;background:#fff7f7;border-color:#f3d9d9}button.wake{color:#08684f;background:#edf9f4;border-color:#c7e9dd}section,article,.box{background:#fff;border-radius:18px;border:1px solid #e0e7f0;padding:19px;margin-bottom:12px}article{padding:15px}.buttons{margin-top:13px}.buttons button{flex:1;padding:9px 3px;font-size:15px}#summary{background:#133357;color:white;border:none}#summary p,#summary small{color:#ccdef5}#summary p{margin-bottom:0}#code{display:block;font:600 clamp(25px,8vw,38px)/1.6 ui-monospace,monospace;letter-spacing:3px;color:#155ab6;margin:16px 0}.full{width:100%}.tag{font-size:13px;color:#4b6177;background:#eff3f8;padding:4px 10px;border-radius:28px;white-space:nowrap}.on{color:#10654e;background:#dbf6ec}.busy{color:#955208;background:#fff1d9}#feed{position:sticky;top:8px;z-index:2;background:#162d48;color:white;border-radius:12px;padding:12px;margin:12px 0;overflow-wrap:anywhere}#feed:empty,[hidden]{display:none!important}#mask{position:fixed;inset:0;z-index:3;background:#10203980;padding:15px;display:grid;place-items:center}#box{width:min(100%,420px);max-height:88vh;overflow:auto;padding:20px}#names{max-height:32vh;overflow:auto;overflow-wrap:anywhere;font-size:14px}#filter{margin:0 0 12px}#clock{display:block;margin:10px 0}#leave{margin-top:14px}.hint{display:block;margin:10px 2px}.badge{display:grid;place-items:center;width:43px;height:43px;border-radius:15px;background:#1462c8;color:white;margin-right:4px}.title{display:flex;align-items:center;gap:8px}svg{display:block}button:focus-visible,input:focus-visible{outline:3px solid #82b9f1}#apply{margin-top:10px}
+</style></head>
+<body><main>
+<header><div class="title"><span class="badge"><svg width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round"><path d="M12 2v9M6.4 5.6a9 9 0 1 0 11.2 0"/></svg></span><h1>电脑控制</h1></div><button class="text" id="refresh">刷新</button></header>
+<div id="feed" role="status" aria-live="polite">正在核对授权…</div>
+<section id="new" hidden><h2>申请使用</h2>
+<p>输入姓名后，向管理员出示本页生成的申请编号。批准后即可在这里控制指定电脑。</p>
+<form id="apply"><label for="name">姓名</label><input id="name" placeholder="请输入真实姓名" maxlength="24" required autocomplete="name">
+<button class="main full" type="submit">获取申请编号</button></form>
+<small class="hint">仅在自己的手机上申请。授权绑定当前浏览器，最长有效期为 30 天。清除浏览数据后需重新申请。</small></section>
+<section id="pending" hidden><h2 id="applicant"></h2><small>申请编号</small><output id="code"></output>
+<p>请当面向管理员出示此编号，24 小时内有效。审核通过后本页会自动更新。</p><small>重新打开时请使用同一部手机和浏览器。</small></section>
+<div id="ready" hidden><section id="summary"><div class="line"><h2 id="scope"></h2><small id="user"></small></div><p id="stats"></p></section>
+<section id="batch" hidden><h2>整组操作</h2><small>仅处理符合条件的电脑，不受下方搜索影响。</small><div id="groupActions" class="buttons"></div></section>
+<input id="filter" type="search" placeholder="搜索电脑名称" aria-label="搜索电脑名称"><small id="clock"></small><div id="rows"></div></div>
+<button id="leave" class="text full" hidden>解除本机授权</button>
+</main>
+<div id="mask" hidden><div class="box" id="box" role="dialog" aria-modal="true" aria-labelledby="question"><h2 id="question"></h2><p id="detail"></p><div id="names"></div>
+<div class="buttons"><button id="cancel">取消</button><button id="ok" class="main">确认</button></div></div></div>
+<script nonce="{{nonce}}">
+'use strict';
+const $=id=>document.getElementById(id), words={wake:'开机',restart:'重启',shutdown:'关机'};
+let model=null,locked=false,ticket='',clock=0,generation=0,leave=false,notice=0;
+function show(text){$('feed').textContent=text;notice=Date.now()+9000}
+async function api(op,body={}){
+  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),9000);
+  try{
+    const res=await fetch('/control',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-Control':'1'},body:JSON.stringify({op,...body}),signal:ctrl.signal});
+    const result=await res.json().catch(()=>null);
+    if(!res.ok||!result)throw Error(result?.error||({403:'授权已失效，请刷新页面。',409:'确认已过期或电脑清单已变化，请重新操作。',429:'申请较多，请稍后重试。',400:'请检查填写的内容。'})[res.status]||'服务暂不可用，请稍后刷新。');
+    return result
+  }finally{clearTimeout(timer)}
+}
+function node(tag,text,cls=''){const x=document.createElement(tag);x.className=cls;x.textContent=text;return x}
+function actions(wrap,key,d){
+  wrap.replaceChildren();
+  for(const [action,title] of Object.entries(words)){
+    if(!model.rights.includes(action))continue;
+    const button=node('button',(d?'':'全部')+title,action==='shutdown'?'red':action==='wake'?'wake':'');
+    if(d&&model.rights.includes('status'))button.disabled=d.busy||(action==='wake'?d.online:!d.managed);
+    button.onclick=()=>prepare(action,key);wrap.append(button)
+  }
+  wrap.hidden=!wrap.childElementCount
+}
+function draw(){
+  const container=$('rows');container.replaceChildren();
+  if(model?.state!=='ready')return;
+  const query=$('filter').value.trim().toLowerCase();
+  for(const d of model.rows){
+    if(!d.name.toLowerCase().includes(query))continue;
+    const el=node('article',''),line=node('div','','line');line.append(node('h2',d.name));el.append(line);
+    if(model.rights.includes('status')){
+      line.append(node('span',d.busy?'处理中':d.managed?'客户端在线':d.online?'网络在线':model.fresh?'未在线':'检测中','tag '+(d.busy?'busy':d.online?'on':'')));
+      if(d.note)el.append(node('small',d.note,'hint'));
+    }
+    const ops=node('div','','buttons');actions(ops,d.key,d);el.append(ops);container.append(el)
+  }
+  if(!container.childElementCount)container.append(node('p',query?'没有匹配的电脑':'范围内暂无可用电脑'))
+}
+function render(m){
+  model=m;
+  for(const state of ['new','pending','ready'])$(state).hidden=m.state!==state;
+  $('leave').hidden=m.state==='new';$('leave').textContent=m.state==='pending'?'撤回申请':'解除本机授权';
+  $('applicant').textContent=(m.name||'')+' · 等待审核';$('code').textContent=m.code||'';
+  $('scope').textContent=m.scope||'';$('user').textContent=m.name||'';
+  if(m.state==='ready'){
+    const status=m.rights.includes('status');
+    $('stats').textContent=(status?'在线 '+m.rows.filter(d=>d.online).length+' / ':'共 ')+m.rows.length+' 台 · '+m.rights.map(k=>words[k]||'查询').join('、');
+    actions($('groupActions'),'all');$('batch').hidden=!m.grouped||$('groupActions').hidden;
+    $('filter').hidden=m.rows.length<5;$('clock').textContent=status&&!m.fresh?'正在更新网络状态…':'更新于 '+new Date().toLocaleTimeString()
+  }else{$('filter').value='';$('stats').textContent=''}
+  draw()
+}
+function failure(e){show(e instanceof TypeError||e.name==='AbortError'?'网络异常，操作结果未知，请刷新核对。':e.message)}
+async function refresh(){
+  if(locked||!$('mask').hidden)return;
+  const id=++generation;
+  try{
+    const m=await api('view');if(id!==generation)return;
+    if(Date.now()>notice)show('');render(m)
+  }catch(e){if(id===generation){failure(e);$('ready').hidden=true}}
+}
+async function run(fn){
+  if(locked)return;locked=true;generation++;show('');
+  try{await fn()}catch(e){failure(e)}finally{locked=false}
+}
+$('apply').onsubmit=e=>{e.preventDefault();run(async()=>{
+  const name=$('name').value.trim();if(!name)return show('请输入姓名');
+  const m=await api('apply',{name});const check=await api('view');
+  if(check.state==='new')return show('请允许浏览器保存 Cookie 后重新申请。');
+  $('name').value='';render(check)
+})};
+function dialog(title,detail,names,action){
+  $('question').textContent=title;$('detail').textContent=detail;$('names').textContent=names;
+  $('mask').hidden=false;$('cancel').focus();$('ok').className=action==='shutdown'||leave?'red':'main';
+  let secs=60;const label=leave?'确认解除':'确认'+words[action];
+  $('ok').textContent=label;
+  if(!leave)clock=setInterval(()=>{if(--secs<=0){closeBox();show('确认已过期，请重新选择。')}else $('ok').textContent=label+' ('+secs+')'},1000)
+}
+function closeBox(){clearInterval(clock);$('mask').hidden=true;ticket='';leave=false;$('names').textContent=''}
+function prepare(action,key){run(async()=>{
+  const m=await api('prepare',{action,key});ticket=m.ticket;
+  dialog(m.title,'将操作 '+m.names.length+' 台，跳过 '+(m.total-m.names.length)+' 台。'+(action==='wake'?'':'请确认工作已保存。'),m.names.join('、'),action)
+})}
+$('leave').onclick=()=>{if(locked)return;generation++;leave=true;dialog($('leave').textContent,'此浏览器的权限和申请都会移除，再次使用需重新审核。','','')};
+$('cancel').onclick=()=>{const pending=!!ticket;closeBox();if(pending)run(()=>api('cancel'))};
+$('ok').onclick=async()=>{
+  const submit=ticket,remove=leave;closeBox();
+  await run(async()=>{
+    if(remove){render(await api('leave'));return}
+    const m=await api('confirm',{ticket:submit});show('已提交 '+m.count+' / '+m.total+' 台，请稍后核对实际状态。')
+  });refresh()
+};
+$('refresh').onclick=()=>{notice=0;refresh()};$('filter').oninput=draw;
+document.onvisibilitychange=()=>{if(!document.hidden)refresh()};
+window.addEventListener('pageshow',e=>{if(e.persisted){closeBox();refresh()}});
+refresh();setInterval(()=>{if(!document.hidden&&model?.state!=='new')refresh()},6000);
+</script></body></html>

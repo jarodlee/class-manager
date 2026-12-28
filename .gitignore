@@ -28,3 +28,5 @@ config/
 
 wechat.json
 wechat.sqlite*
+
+mobile.origin
