@@ -4,12 +4,15 @@ import re
 import tempfile
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 with tempfile.TemporaryDirectory() as temp:
     os.environ.update(WOL_CONFIG=temp, STATE_DIRECTORY=temp)
     base = 'https://control.example.org'
     (Path(temp)/'mobile.origin').write_text(base)
     (Path(temp)/'password.hash').write_text('test disabled')
+    old = 'https://old.example.org'
+    (Path(temp)/'mobile.previous').write_text(old)
     import panel as p
 
     b = p.wechat
@@ -35,6 +38,10 @@ with tempfile.TemporaryDirectory() as temp:
     for path in ('/state','/wechat','/class-manager/wechat','/action','/agent','/client'):
         assert browser.get(path,base_url=base,headers=headers).status_code == 404
     assert browser.get('/',base_url=base).status_code == 404
+    moved = browser.get('/?ignored=1',base_url=old,headers=headers)
+    assert moved.status_code==302 and moved.location==base+'/' and 'Set-Cookie' not in moved.headers
+    assert browser.post('/control',base_url=old,headers=headers,json={'op':'apply'}).status_code==410
+    assert browser.get('/',base_url='https://unknown.example.org',headers=headers).status_code==404
     web = browser.get('/',base_url=base,headers=headers)
     assert web.status_code==200 and "nonce-" in web.headers['Content-Security-Policy']
     assert '获取申请编号' in web.text and '微信内网页控制' in home()
@@ -43,6 +50,8 @@ with tempfile.TemporaryDirectory() as temp:
     assert call('apply',name='').status_code==400
     response = call('apply',name='<测试>')
     assert all(key in response.headers['Set-Cookie'] for key in ('Secure','HttpOnly','SameSite=Strict','__Host-'))
+    assert 'Max-Age=31622400' in response.headers['Set-Cookie']
+    assert '366 天' in web.text and '366 天' in home()
     code = response.json['code']
     assert response.json['state']=='pending' and '<测试>' not in home()
     assert call('view').json['code']==code and call('view', other).json=={'state':'new'}
@@ -76,8 +85,17 @@ with tempfile.TemporaryDirectory() as temp:
     code=call('apply',name='测试').json['code']
     assert grant()==200
     with b.connect() as db:
-        db.execute('UPDATE users SET changed=?',(time.time()-31*86400,))
-    assert call('view').json=={'state':'new'}
+        start = db.execute('SELECT changed FROM users').fetchone()[0]
+    expiry = start + 366*86400
+    with patch('time.time', return_value=expiry-1):
+        assert call('view').json['state']=='ready'
+        assert grant(rights=['status'])==200
+    with patch('time.time', return_value=expiry):
+        assert 'data-revision=' not in home()
+        assert call('view').json=={'state':'new'}
+    assert call('apply',name='待审核').status_code==200
+    with patch('time.time', return_value=time.time()+86401):
+        assert call('view').json=={'state':'new'}
     assert call('apply',name='测试').status_code==200
     assert call('leave').status_code==200 and call('view').json=={'state':'new'}
     assert not any(d['job'] for d in p.devices.values())

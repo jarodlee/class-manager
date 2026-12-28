@@ -6,10 +6,11 @@ import time
 from collections import deque
 from contextlib import closing
 from pathlib import Path
-from flask import abort, jsonify, request, render_template_string
+from flask import abort, jsonify, redirect, request, render_template_string
 
 COOKIE = '__Host-ClassControl'
-LIFETIME = 30 * 86400
+LIFETIME_DAYS = 366
+LIFETIME = LIFETIME_DAYS * 86400
 
 
 class Mobile:
@@ -23,6 +24,8 @@ class Mobile:
             return
         if not re.fullmatch(r'https://[a-z0-9-]+(?:\.[a-z0-9-]+)+', origin):
             return
+        previous = bridge.config.with_name('mobile.previous')
+        self.previous = previous.read_text().strip() if previous.exists() else ''
         self.origin = origin
         self.identity = 'browser@' + origin
         self.template = Path(__file__).with_name('mobile.html').read_text()
@@ -32,9 +35,15 @@ class Mobile:
         bridge.app.after_request(self.headers)
 
     def guard(self):
-        if ('https://' + request.host != self.origin or request.path not in ('/', '/control')
-                or request.headers.get('X-Forwarded-Proto') != 'https'):
+        origin = 'https://' + request.host
+        if request.headers.get('X-Forwarded-Proto') != 'https' or request.path not in ('/', '/control'):
             abort(404)
+        if origin != self.origin:
+            if origin != self.previous:
+                abort(404)
+            if request.path == '/' and request.method in ('GET', 'HEAD'):
+                return redirect(self.origin + '/', code=302)
+            return jsonify(error='入口已迁移，请重新打开公众号中的电脑控制链接并申请授权。'), 410
         if request.method == 'POST':
             if (request.headers.get('Origin') != self.origin or not request.is_json
                     or request.headers.get('X-Control') != '1'):
@@ -52,7 +61,7 @@ class Mobile:
 
     def page(self):
         nonce = secrets.token_hex(16)
-        res = self.bridge.app.make_response(render_template_string(self.template, nonce=nonce))
+        res = self.bridge.app.make_response(render_template_string(self.template, nonce=nonce, lifetime_days=LIFETIME_DAYS))
         res.headers['Content-Security-Policy'] = (
             f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
             "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")

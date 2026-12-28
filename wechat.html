@@ -19,7 +19,7 @@
 {% if mobile %}
 <div class="line"><strong>微信内网页控制</strong><a class="flag" href="{{mobile}}/" target="_blank" rel="noopener">打开手机版 ↗</a></div>
 <p>请老师在微信内打开 {{mobile}}/ 并申请授权。当面确认本人和网页显示的 8 位编号，核对后再授权。编号 24 小时内有效。</p>
-<p>授权只绑定当前浏览器，不核验微信身份。自申请起最多 30 天有效，换设备或清除浏览器数据后需要重新申请。</p>
+<p>授权只绑定当前浏览器，不核验微信身份。自申请起最多 {{ lifetime_days }} 天有效，换设备或清除浏览器数据后需要重新申请。</p>
 {% else %}
 <div class="line"><strong>公众号电源控制</strong><span class="flag {{'' if ready else 'waiting'}}">{{'已配置 · 以微信实测为准' if ready else '等待公众号配置'}}</span></div>
 <p>在公众号发送「申请授权 姓名」，当面核对申请人的微信回复，在下方填入 8 位编号。申请 24 小时内有效。</p>

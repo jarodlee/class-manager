@@ -1,5 +1,5 @@
 """WeChat Official Account safe-mode callback, isolated from the LAN Flask app."""
-from mobile import Mobile, LIFETIME
+from mobile import Mobile, LIFETIME, LIFETIME_DAYS
 import base64
 import hashlib
 import hmac
@@ -156,7 +156,7 @@ class Bridge:
                                 FROM audit WHERE app=? ORDER BY rowid DESC LIMIT 40""", (app,)).fetchall()
             devices = {k: d['name'] for k, d in p.devices.items() if not d['disabled']}
             return render_template('index.html', local=request.local_mac, release=p.rollout.version,
-                                   group='wechat', label='微信授权', ready=bool(app), mobile=self.mobile.origin, users=users,
+                                   group='wechat', label='微信授权', ready=bool(app), mobile=self.mobile.origin, lifetime_days=LIFETIME_DAYS, users=users,
                                    groups=GROUPS, devices=devices, rights=RIGHTS, audit=audit)
 
     def access(self):

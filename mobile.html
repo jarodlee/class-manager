@@ -13,7 +13,7 @@
 <p>输入姓名后，向管理员出示本页生成的申请编号。批准后即可在这里控制指定电脑。</p>
 <form id="apply"><label for="name">姓名</label><input id="name" placeholder="请输入真实姓名" maxlength="24" required autocomplete="name">
 <button class="main full" type="submit">获取申请编号</button></form>
-<small class="hint">仅在自己的手机上申请。授权绑定当前浏览器，最长有效期为 30 天。清除浏览数据后需重新申请。</small></section>
+<small class="hint">仅在自己的手机上申请。授权绑定当前浏览器，自申请起最长有效期为 {{ lifetime_days }} 天。清除浏览数据后需重新申请。</small></section>
 <section id="pending" hidden><h2 id="applicant"></h2><small>申请编号</small><output id="code"></output>
 <p>请当面向管理员出示此编号，24 小时内有效。审核通过后本页会自动更新。</p><small>重新打开时请使用同一部手机和浏览器。</small></section>
 <div id="ready" hidden><section id="summary"><div class="line"><h2 id="scope"></h2><small id="user"></small></div><p id="stats"></p></section>
