@@ -1,0 +1,75 @@
+<style>
+.wx h2{font-size:19px;margin:26px 0 10px}
+.wx .intro{padding:20px 22px;background:#132e50;color:white;border-radius:16px}
+.wx .intro p{margin:6px 0;color:#d5e2ee}
+.wx .flag{font-weight:600;color:#8ce7d1}
+.wx .waiting{color:#ffe2a6}
+.wx form{margin:10px 0;background:white;border:1px solid #dfe6ee;padding:16px;border-radius:14px}
+.wx .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px;margin:14px 0}
+.wx .fields label{display:grid;gap:4px;font-size:14px}
+.wx input,.wx select{min-width:0;max-width:100%;font-size:16px}
+.wx input[type=checkbox]{min-height:0;width:17px;height:17px;vertical-align:middle;accent-color:#155cd0}
+.wx .checks{display:flex;gap:14px;flex-wrap:wrap}
+.wx .record{padding:12px 0;border-bottom:1px solid #d9e1eb;display:flex;gap:6px 20px;flex-wrap:wrap;overflow-wrap:anywhere}
+.wx .record small{font:13px/1.8 ui-monospace,monospace}
+.wx strong{overflow-wrap:anywhere}
+</style>
+<div class="wx">
+<section class="intro">
+<div class="line"><strong>公众号电源控制</strong><span class="flag {{'' if ready else 'waiting'}}">{{'已配置 · 以微信实测为准' if ready else '等待公众号配置'}}</span></div>
+<p>在公众号发送「申请授权 姓名」，当面核对申请人的微信回复，在下方填入 8 位编号。申请 24 小时内有效。</p>
+<p>每人可管理一个分组或一台电脑。分组权限随电脑归组自动调整。关机、重启和整组操作需在 60 秒内确认。</p>
+</section>
+<div class="line"><h2>微信授权</h2><button type="button" onclick="location.reload()">刷新申请</button></div>
+{% for approved, title in [(false,'待审核'),(true,'已授权')] %}
+{% set entries = (users|selectattr('scope')|list) if approved else (users|rejectattr('scope')|list) %}
+<h3>{{title}} · {{entries|length}}</h3>
+{% for user in entries %}
+<form data-revision="{{user.revision}}" autocomplete="off">
+<div class="line"><strong>{{user.name}}</strong><small>用户标识 #{{user.uid[:6]}}</small></div>
+<div class="fields">
+{% if not approved %}<label>微信申请编号<input name="code" required inputmode="numeric" pattern="[0-9]{8}" maxlength="8" placeholder="向申请人核对"></label>{% endif %}
+<label>备注姓名<input name="alias" required maxlength="24" value="{{user.name}}"></label>
+<label>控制范围<select name="scope" required>
+<option value="">请选择范围</option>
+<optgroup label="整个分组">{% for key,name in groups.items() %}<option value="{{key}}" {% if key==user.scope %}selected{% endif %}>{{name}} · 整组</option>{% endfor %}</optgroup>
+<optgroup label="单台电脑">{% for key,name in devices.items() %}<option value="{{key}}" {% if key==user.scope %}selected{% endif %}>{{name}}</option>{% endfor %}</optgroup>
+</select></label>
+</div>
+<div class="line"><div class="checks">{% for key,name in rights.items() %}
+<label><input type="checkbox" name="rights" value="{{key}}" {% if key in user.rights.split(',') or (not approved and key=='status') %}checked{% endif %}> {{name}}</label>
+{% endfor %}</div>
+<div><button type="button" class="danger">{{'撤销' if approved else '驳回'}}</button>
+<button class="primary">{{'保存变更' if approved else '核对并授权'}}</button></div></div>
+</form>
+{% else %}<p class="muted">{{'暂无已授权用户' if approved else '暂无待审核申请'}}</p>{% endfor %}
+{% endfor %}
+<details><summary>查看公众号指令</summary><p>我的权限　·　电脑状态　·　A1 状态　·　开机 A1　·　重启 教师机　·　学生电脑关机　·　全部开机</p>
+<p>「全部」只对本人授权范围生效。收到确认提示后按原文回复「确认 六位数字」或「取消」。操作提交后可再次查询状态。</p></details>
+<h2>最近记录</h2>
+{% for event in audit %}<div class="record"><small>{{event.date}}</small><b>{{event.who}}</b><span>{{event.detail}}</span></div>
+{% else %}<p class="muted">授权和操作记录会显示在这里。</p>{% endfor %}
+</div>
+</main><script>
+async function send(path, data) {
+  const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Panel':'1'},body:JSON.stringify(data)});
+  if(!res.ok) throw new Error(res.status===403?'核对失败，请检查申请编号和登录状态。':'保存失败，请刷新页面后重试。');
+}
+for(const form of document.querySelectorAll('.wx form')){
+  async function save(remove){
+    const fields=new FormData(form),rights=fields.getAll('rights'),name=fields.get('alias').trim();
+    if(!remove && (!name||!rights.length))return alert('请输入姓名并至少选择一项权限。');
+    const scope=form.elements.scope.selectedOptions[0].textContent;
+    const actions=Array.from(form.querySelectorAll('input:checked'),x=>x.parentElement.textContent.trim()).join('、');
+    if(!confirm(remove?'确定移除该用户的申请或权限？':name+' · '+scope+'\n授权 '+actions+'？'))return;
+    try{
+      await send('/wechat/access',{revision:form.dataset.revision,name,scope:fields.get('scope'),code:fields.get('code'),rights,remove});
+      location.reload();
+    }catch(err){alert(err.message)}
+  }
+  form.onsubmit=e=>{e.preventDefault();save(false)};
+  form.querySelector('.danger').onclick=()=>save(true);
+}
+const logout=document.querySelector('#logout');
+if(logout)logout.onclick=async()=>{await send('/logout',{});location.replace('/')};
+</script>

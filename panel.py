@@ -1,5 +1,7 @@
 import json
 import walls
+import sys
+from wechat_bridge import Bridge
 import rollout
 from flask import Flask,request,session,abort,redirect,render_template,jsonify,send_file
 from cheroot.wsgi import Server
@@ -43,7 +45,7 @@ for n,m in sorted(lines):
                     seen=-1000,beat=-1000,ip='',note='',job=None,uptime=0)
 
 seat_ips=set(hints.values())
-pages={'/':'students','/teachers':'teachers','/ungrouped':'ungrouped','/wallpapers':'library'}
+pages={'/':'students','/teachers':'teachers','/ungrouped':'ungrouped','/wallpapers':'library','/wechat':'wechat'}
 labels={'students':'学生电脑','teachers':'教师电脑','ungrouped':'未分组','library':'壁纸库'}
 enrollment=Path(os.environ.get('STATE_DIRECTORY','/var/lib/wolpanel'))/'enrolled.json'
 newcomers=json.loads(enrollment.read_text()) if enrollment.exists() else {}
@@ -274,34 +276,42 @@ def wake(d):
         for m in d['macs']:
             s.sendto(b'\xff'*6+bytes.fromhex(m.replace(':',''))*16,(prefix+'255',9))
 
+def power_targets(a, rows):
+    eligible=[]
+    for d in rows:
+        refresh(d)
+        if d['disabled'] or d['job'] or rollout.busy(d):continue
+        if a=='wake':
+            if online(d):continue
+        elif not managed(d):continue
+        eligible.append(d)
+    return eligible
+
+def queue_power(a, eligible, actor):
+    count=0
+    for d in eligible:
+        if a=='wake':
+            try:wake(d)
+            except OSError:
+                d['note']='唤醒包发送失败'
+                continue
+        d.update(job=dict(action=a,start=now(),id=secrets.token_hex(12),up=d['uptime']),note='已发送 · 等待上线' if a=='wake' else '等待客户端接收')
+        print(strftime('%F %T'),actor,a,d['name'],flush=True)
+        count+=1
+    return count
+
 @app.post('/action')
 def action():
     data=request.get_json()
     k,a=data.get('id'),data.get('action')
-    count=0
     with lock:
         selected=group_devices(data.get('group'))
         if a not in ('wake','restart','shutdown') or not isinstance(k,str) or (k!='all' and k not in selected):abort(400)
-        eligible=[]
-        for d in selected.values() if k=='all' else [selected[k]]:
-            refresh(d)
-            if d['disabled'] or d['job'] or rollout.busy(d):continue
-            if a=='wake':
-                if online(d):continue
-            elif not managed(d):continue
-            eligible.append(d)
+        eligible=power_targets(a,selected.values() if k=='all' else [selected[k]])
         if k=='all' and a in ('shutdown','restart'):
             # Require an exact match to the list reviewed in the confirmation dialog.
             if not eligible or data.get('targets')!=sorted(d['id'] for d in eligible):abort(409)
-        for d in eligible:
-            if a=='wake':
-                try:wake(d)
-                except OSError:
-                    d['note']='唤醒包发送失败'
-                    continue
-            d.update(job=dict(action=a,start=now(),id=secrets.token_hex(12),up=d['uptime']),note='已发送 · 等待上线' if a=='wake' else '等待客户端接收')
-            print(strftime('%F %T'),request.remote_addr,a,d['name'],flush=True)
-            count+=1
+        count=queue_power(a,eligible,request.remote_addr)
     return jsonify(count=count)
 
 @app.post('/publish')
@@ -380,6 +390,8 @@ def agent():
                 d.update(job=None,note='系统拒绝操作')
         return jsonify(walls.command(d,mac) if not d['job'] else {})
 
+wechat=Bridge(sys.modules[__name__])
+
 if __name__=='__main__':
     tls=Server((host,5443),app,numthreads=12,timeout=10)
     tls.ssl_adapter=BuiltinSSLAdapter(str(config/'cert.pem'),str(config/'key.pem'))
@@ -388,4 +400,10 @@ if __name__=='__main__':
     http.prepare()
     Thread(target=monitor,daemon=True).start()
     Thread(target=http.serve,daemon=True).start()
+    callback=Server(('127.0.0.1',5444),wechat.app,numthreads=4,timeout=5)
+    try:
+        callback.prepare()
+        Thread(target=callback.serve,daemon=True).start()
+    except OSError:
+        logging.exception('WeChat callback unavailable')
     tls.serve()

@@ -59,7 +59,7 @@ go test update.go update_test.go
 
 ## 部署与使用
 
-- 创建无登录权限的 wolpanel 系统用户和组。将 panel.py、rollout.py、walls.py、index.html、mac_list.txt、ClassPowerSetup.exe、release.json、release.pub 部署到 /opt/wolpanel/。程序文件仅管理员可写。
+- 创建无登录权限的 wolpanel 系统用户和组。将 panel.py、rollout.py、walls.py、wechat_bridge.py、wechat.html、index.html、mac_list.txt、ClassPowerSetup.exe、release.json、release.pub 部署到 /opt/wolpanel/。程序文件仅管理员可写。
 - 将 deploy/ 下三个 systemd 单元复制到 /etc/systemd/system/。默认使用 /usr/bin/python3，若使用虚拟环境请修改 ExecStart，确保服务账户可访问依赖。
 - 执行以下命令。服务状态、分组变更、壁纸和下发记录保存在 /var/lib/wolpanel/，升级前请备份。
 
@@ -76,3 +76,13 @@ sudo systemctl status wolpanel.service
 ## 维护者的自动推送
 
 原仓库维护者可在独立工作副本内选用 `deploy/post-commit`。确认没有自定义 hooks 路径或已有同名钩子后，用 `install -m 755 deploy/post-commit .git/hooks/post-commit` 安装。每次在 main 提交时，钩子仅向 jarodlee/class-manager 的 main 普通推送。未提交的改动不会上传。推送失败时本地提交仍保留，请核对远端后重试。
+
+## 微信公众号（可选）
+
+在内网控制台的「微信授权」页管理权限。微信用户向服务号发送「申请授权 姓名」，管理员当面核对微信中收到的 8 位编号，再指定一个分组或单台电脑，并单独授予查询、开机、重启、关机权限。每次申请有效期 24 小时。分组授权随成员变化，单机授权跟随设备。授权修改、撤销、取消关注均会使待确认操作失效。未识别的消息返回 success。
+
+- 先确认公众号没有正在使用的消息接收服务，并检查现有菜单和自动回复。如已有回调，请在原服务中进行消息分流，避免直接替换。此实现只处理加密 XML，不使用 AppSecret。
+- 服务端配置为 WOL_CONFIG 目录下的 wechat.json（默认目录 /etc/wolpanel），仅 root 可写，wolpanel 组可读，权限 0640。三个字符串字段为 appid、token 和 encoding_aes_key。使用该公众号的 AppID、随机 32 位字母数字 Token 和微信安全模式的 43 位 EncodingAESKey。禁止把真实配置加入版本库。缺失或无效时入口返回 503。修改配置后下一次请求即生效。
+- 只把 HTTPS 上的 /class-manager/wechat 精确反代至 127.0.0.1:5444 的同一路径。禁止缓存，保持原有查询参数和请求体，校准服务器时钟。不要映射内网面板或客户端端口。公众号消息配置选安全模式、XML。先完成 URL 校验，再用「机房帮助」核验被动回复和「申请授权」核验绑定。移除反代并移走配置即可停用接入。
+- 指令示例有「我的权限」「电脑状态」「A1 状态」「开机 A1」「教师机重启」「学生电脑关机」「全部开机」。全部仅指获准范围，关闭及重启需要客户端。关机、重启、整组操作须在 60 秒内按提示确认，亦可回复「取消」。待处理清单变化时要重新发起。已提交只代表进入控制台队列。
+- 授权和最近 500 条记录保存在服务的 StateDirectory 下的 wechat.sqlite，控制台显示最新 40 条。按公众号隔离用户，持久化使用 OpenID 与 AppID 的组合摘要。请限制本地备份访问。确认码只在进程内有效，重启会取消待确认操作。

@@ -10,7 +10,7 @@ with tempfile.TemporaryDirectory() as tmp:
  for path in p.pages:
     html=c.get(path,**opts).get_data(as_text=True)
     for button in ['shutdownAll','restartAll']:
-        assert (('id="'+button+'"') in html)==(path!='/wallpapers')
+        assert (('id="'+button+'"') in html)==(path not in ('/wallpapers','/wechat'))
  p.enroll('192.0.2.222','02:00:00:00:11:22','1.3.0')
  def submit(group,action,targets):
     return c.post('/action',json=dict(id='all',group=group,action=action,targets=targets),**opts)

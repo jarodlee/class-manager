@@ -25,3 +25,6 @@ state/
 output/
 local/
 config/
+
+wechat.json
+wechat.sqlite*
