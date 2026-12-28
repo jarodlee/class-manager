@@ -1,0 +1,14 @@
+#!/bin/sh
+# Optional local hook for the Class Manager maintainer's main checkout.
+set -eu
+[ "$(git symbolic-ref -q HEAD || true)" = refs/heads/main ] || exit 0
+urls=$(git remote get-url --push --all origin)
+case "$urls" in
+  https://github.com/jarodlee/class-manager.git|git@github.com:jarodlee/class-manager.git) ;;
+  *) echo 'Class Manager: unexpected push destination. Skipping automatic push.' >&2; exit 1 ;;
+esac
+sha=$(git rev-parse --verify HEAD)
+if ! GIT_TERMINAL_PROMPT=0 git push origin "$sha:refs/heads/main"; then
+    echo 'Class Manager: commit saved locally. Check remote status and retry git push origin main.' >&2
+    exit 1
+fi

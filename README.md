@@ -72,3 +72,7 @@ sudo systemctl status wolpanel.service
 管理页使用 HTTPS 5443，HTTP 5000 提供入口。登录页允许直接下载客户端。仅向受管局域网开放端口，部署时确认 TLS 信任关系和系统时间。Windows 以管理员身份运行 ClassPowerSetup.exe，教学软件可执行 ClassPowerSetup.exe /S 静默安装。在有还原卡的电脑上先进入保存模式。
 
 原生 Wake-on-LAN 需要目标电脑固件和网卡支持。重启、关机和壁纸下发需要相应版本的客户端。整组操作包括被筛选隐藏的机位。首次部署建议先在测试机确认接入及更新流程。
+
+## 维护者的自动推送
+
+原仓库维护者可在独立工作副本内选用 `deploy/post-commit`。确认没有自定义 hooks 路径或已有同名钩子后，用 `install -m 755 deploy/post-commit .git/hooks/post-commit` 安装。每次在 main 提交时，钩子仅向 jarodlee/class-manager 的 main 普通推送。未提交的改动不会上传。推送失败时本地提交仍保留，请核对远端后重试。
