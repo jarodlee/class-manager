@@ -1,0 +1,24 @@
+[Unit]
+Description=Classroom power panel
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+[Service]
+EnvironmentFile=/etc/wolpanel/panel.env
+WorkingDirectory=/opt/wolpanel
+StateDirectory=wolpanel
+StateDirectoryMode=0700
+User=wolpanel
+Group=wolpanel
+ExecStart=/usr/bin/python3 -Bu /opt/wolpanel/panel.py
+Restart=always
+RestartSec=5
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+NoNewPrivileges=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+TasksMax=110
+[Install]
+WantedBy=multi-user.target

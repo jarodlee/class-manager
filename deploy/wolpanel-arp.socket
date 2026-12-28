@@ -1,0 +1,10 @@
+[Unit]
+Description=Local classroom presence checks
+[Socket]
+ListenStream=/run/wolpanel-arp.sock
+SocketMode=0660
+SocketGroup=wolpanel
+Accept=yes
+MaxConnections=2
+[Install]
+WantedBy=sockets.target

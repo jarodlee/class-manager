@@ -1,0 +1,74 @@
+# Class Manager · 机房电源控制台
+
+面向同一 IPv4 局域网的 Windows 机房管理工具。服务端使用 Python、Flask 和 Cheroot，客户端使用 Go，安装程序使用 NSIS。
+
+- **分组管理**：学生电脑、教师电脑、未分组。新网卡首次通过局域网核对后进入未分组。所有机位均可在控制台改名和换组。
+- **电源管理**：单台及整组唤醒、重启、关机。ARP 和 Ping 核对网络响应，客户端心跳确认接入。批量重启、关机前重新核对名单。
+- **壁纸库**：多图上传、去重、连续编号、预览、单机或按组下发，用户登录后拉伸应用。
+- **客户端更新**：已接入的兼容版本可接收签名更新，离线电脑下次接入时检查。按版本区分待更新、疑似未安装、更新中和最新状态。
+
+## 源码布局
+
+| 文件 | 用途 |
+| --- | --- |
+| panel.py、index.html | 登录、设备分组、电源控制和网页 |
+| walls.py、rollout.py | 图片库、客户端升级、任务记录 |
+| power.go、update.go | Windows 心跳、电源操作及验证更新 |
+| desktop_windows.go、wallpaper.go | 登录用户桌面设置及图片校验 |
+| installer/ | 四种客户端构建、计划任务、NSIS 安装和发布签名 |
+| deploy/ | systemd 单元、示例配置、密码生成和测试工具 |
+| client/ | 早期批处理安装方式，仅供历史参考，不含现行桌面与自动升级任务 |
+
+## 先运行测试
+
+在 Linux 下使用 Python 3.11 或更高版本，从仓库根目录执行：
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install -r requirements.txt
+python3 deploy/test.py
+```
+
+测试在临时目录内创建 53 个虚拟机位、测试用发布清单和临时密钥。网络唤醒使用模拟函数，不向真实电脑下发指令。测试不能代替在目标 Windows 上的安装验收。
+
+## 准备站点配置
+
+示例使用文档地址段 192.0.2.0/24，部署前替换为本地地址。本版按同一 /24 子网设计，需要服务端能直接看到接入设备的网卡地址。服务端准备 Linux、systemd、iproute2、iputils-ping、arp-scan 及上述 Python 依赖。
+
+1. 将 deploy/panel.env.example 复制到 /etc/wolpanel/panel.env，填写 WOL_HOST 和 WOL_INTERFACE。免密例外默认关闭，只有同时设置指定 IP 和 MAC 才生效。IP 与 MAC 可被冒用，仅在受控网络启用。
+2. 准备含服务器 IP 的 TLS 证书 cert.pem 及私钥 key.pem，放入 /etc/wolpanel/。构建客户端时将同一份公开证书复制到源码根目录，私钥只保留在服务器。更新证书前先安排客户端信任迁移。
+3. 在安全目录运行 python3 /path/to/class-manager/deploy/password.py，将生成的 password.hash 放入 /etc/wolpanel/。确保只有管理员和服务账户可读取必要配置。
+4. 参考 deploy/mac_list.example 创建本地 mac_list.txt。每行一个名称和一列 MAC，多网卡用英文分号连接。示例全部为合成地址。可从空文件开始接入。预置机位的地址推算和例外值见 panel.py，按实际座位表调整。
+5. 在 /etc/wolpanel/targets 中每行填写一个需要做 ARP 在线检查的已管理设备地址。同步修改 wolpanel-arp@.service 中的网卡名。网络响应仅表示设备可达，关机后的失联也可能是网络原因。
+
+## 构建客户端
+
+准备近期 Go 工具链、Go 1.20.14、NSIS 3、Python 和 cryptography。所有命令从仓库根目录执行。Windows 7 的 32 位和 64 位程序保留旧版 Go 构建路径，较新系统使用当前工具链。旧系统和旧工具链存在维护风险，建议仅在隔离的机房网络中使用。
+
+```sh
+export WOL_HOST=192.0.2.5
+export CLASSPOWER_KEY="$HOME/.classpower/release.key"
+python3 installer/release.py init
+sh installer/build-agents.sh
+sh installer/package.sh
+go test update.go update_test.go
+```
+
+首次部署生成独立的 Ed25519 签名密钥。后续发版复用同一把密钥和 release.pub；妥善离线备份私钥。已有部署请指定原签名密钥，避免旧客户端无法验证更新。更新版本时同步修改 VERSION 和 installer/setup.nsi 内的版本及启动标记。签名覆盖版本与安装包摘要，和 Windows 代码签名分别处理。
+
+## 部署与使用
+
+- 创建无登录权限的 wolpanel 系统用户和组。将 panel.py、rollout.py、walls.py、index.html、mac_list.txt、ClassPowerSetup.exe、release.json、release.pub 部署到 /opt/wolpanel/。程序文件仅管理员可写。
+- 将 deploy/ 下三个 systemd 单元复制到 /etc/systemd/system/。默认使用 /usr/bin/python3，若使用虚拟环境请修改 ExecStart，确保服务账户可访问依赖。
+- 执行以下命令。服务状态、分组变更、壁纸和下发记录保存在 /var/lib/wolpanel/，升级前请备份。
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now wolpanel-arp.socket wolpanel.service
+sudo systemctl status wolpanel.service
+```
+
+管理页使用 HTTPS 5443，HTTP 5000 提供入口。登录页允许直接下载客户端。仅向受管局域网开放端口，部署时确认 TLS 信任关系和系统时间。Windows 以管理员身份运行 ClassPowerSetup.exe，教学软件可执行 ClassPowerSetup.exe /S 静默安装。在有还原卡的电脑上先进入保存模式。
+
+原生 Wake-on-LAN 需要目标电脑固件和网卡支持。重启、关机和壁纸下发需要相应版本的客户端。整组操作包括被筛选隐藏的机位。首次部署建议先在测试机确认接入及更新流程。

@@ -1,0 +1,391 @@
+import json
+import walls
+import rollout
+from flask import Flask,request,session,abort,redirect,render_template,jsonify,send_file
+from cheroot.wsgi import Server
+from cheroot.ssl.builtin import BuiltinSSLAdapter
+from pathlib import Path
+from collections import Counter,defaultdict
+from threading import RLock,Thread
+from time import monotonic as now,sleep,strftime
+from concurrent.futures import ThreadPoolExecutor
+import re,secrets,hashlib,hmac,socket,subprocess,os,logging
+app=Flask(__name__,template_folder='.')
+app.config.update(SECRET_KEY=secrets.token_bytes(32),MAX_CONTENT_LENGTH=12*1024*1024,SESSION_COOKIE_SECURE=True,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Strict',SESSION_COOKIE_NAME='__Host-wol',PERMANENT_SESSION_LIFETIME=28800)
+config=Path(os.environ.get('WOL_CONFIG','/etc/wolpanel'))
+host=os.environ['WOL_HOST']
+prefix=host.rsplit('.',1)[0]+'.'
+macip=os.environ.get('WOL_TRUSTED_IP','')
+trusted=os.environ.get('WOL_TRUSTED_MAC','').lower()
+lock=RLock()
+salt,digest=(config/'password.hash').read_text().split()
+fails=defaultdict(list)
+devices={}
+owners={}
+hints={}
+checked_at=-1000
+last_view=-1000
+last_check=''
+lines=[l.split() for l in Path('mac_list.txt').read_text().splitlines() if l.strip()]
+counts=Counter(n for n,m in lines)
+for n,m in sorted(lines):
+    macs=m.lower().split(';')
+    k=macs[0].replace(':','')
+    for mac in macs:
+        assert re.fullmatch('([0-9a-f]{2}:){5}[0-9a-f]{2}',mac) and mac not in owners
+        owners[mac]=k
+    if re.fullmatch('[A-H][1-6]',n):
+        hints[k]=prefix+str(ord(n[0])-64)+n[1]
+    special={'B1':'234','G7':'77','H7':'78'}
+    if n in special: hints[k]=prefix+special[n]
+    if n=='教师机': hints[k]=prefix+'4'
+    devices[k]=dict(id=k,name=n if counts[n]==1 else n+' · '+k[-4:].upper(),macs=macs,disabled='停用' in n,
+                    seen=-1000,beat=-1000,ip='',note='',job=None,uptime=0)
+
+seat_ips=set(hints.values())
+pages={'/':'students','/teachers':'teachers','/ungrouped':'ungrouped','/wallpapers':'library'}
+labels={'students':'学生电脑','teachers':'教师电脑','ungrouped':'未分组','library':'壁纸库'}
+enrollment=Path(os.environ.get('STATE_DIRECTORY','/var/lib/wolpanel'))/'enrolled.json'
+newcomers=json.loads(enrollment.read_text()) if enrollment.exists() else {}
+
+# Keep original address hints and multiple interfaces independent of display names.
+profiles_file=enrollment.with_name('profiles.json')
+profiles=json.loads(profiles_file.read_text()) if profiles_file.exists() else {}
+for key,profile in profiles.items():
+    if key in devices:devices[key]['name']=profile['name']
+
+def save_enrollment():
+    tmp=enrollment.with_suffix('.new')
+    tmp.write_text(json.dumps(newcomers,ensure_ascii=False))
+    tmp.replace(enrollment)
+
+def add_device(key,entry):
+    mac=entry['mac']
+    owners[mac]=key
+    hints[key]=entry['ip']
+    devices[key]=dict(id=key,name=entry['name'],macs=[mac],disabled=False,
+                      seen=-1000,beat=-1000,ip='',note='',job=None,uptime=0)
+
+for key,entry in list(newcomers.items()):
+    if entry['mac'] in owners:del newcomers[key]
+    else:add_device(key,entry)
+
+def enroll(ip,mac,v):
+    # The only identity admitted is the observed LAN interface, never other submitted NICs.
+    if not rollout.number(v) or not re.fullmatch('([0-9a-f]{2}:){5}[0-9a-f]{2}',mac) or int(mac[:2],16)&1 or mac=='00:00:00:00:00:00':abort(403)
+    key=mac.replace(':','')
+    entry=dict(mac=mac,ip=ip,group='ungrouped',name='电脑 · '+key[-6:].upper())
+    newcomers[key]=entry
+    save_enrollment()
+    add_device(key,entry)
+
+def neigh(ip=None):
+    args=['/usr/sbin/ip','-4','neigh','show']+([ip] if ip else [])+['dev',os.environ.get('WOL_INTERFACE','eth0')]
+    rows=subprocess.check_output(args,text=True,timeout=2).splitlines()
+    return {p[0]:p[p.index('lladdr')+1].lower() for row in rows if 'lladdr' in (p:=row.split()) and p[-1] not in ('FAILED','INCOMPLETE')}
+
+def probe(ip):
+    return subprocess.run(['/usr/bin/ping','-n','-c1','-W1',ip],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=3).returncode==0
+
+def arp_presence():
+    # Fixed target list and raw socket permissions stay outside the web service.
+    found={}
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(8)
+            s.connect('/run/wolpanel-arp.sock')
+            with s.makefile() as stream:
+                for line in stream:
+                    fields=line.split()
+                    if len(fields)>=2 and fields[0] in seat_ips and fields[1].lower() in owners:
+                        found[fields[0]]=fields[1].lower()
+    except OSError:
+        logging.exception('ARP unavailable; continuing with ping')
+    return found
+
+def monitor():
+    global last_check,checked_at
+    pool=ThreadPoolExecutor(13)
+    active=False
+    while True:
+        try:
+            entries=neigh()
+            with lock:
+                active=now()-last_view<55 or any(d['job'] for d in devices.values())
+                for ip,m in entries.items():
+                    if m in owners and ip.startswith(prefix): hints[owners[m]]=ip
+                ips=seat_ips|set(hints.values())|{i for i,m in entries.items() if m in owners}
+            if active:
+                arp=pool.submit(arp_presence)
+                alive=[i for i,ok in zip(sorted(ips),pool.map(probe,sorted(ips))) if ok]
+                mapping=neigh()
+                responses={i:mapping.get(i) for i in alive}
+                responses.update(arp.result())
+                with lock:
+                    for i,m in responses.items():
+                        key=owners.get(m)
+                        if key:devices[key].update(seen=now(),ip=i)
+                    last_check=strftime('%H:%M:%S')
+                    checked_at=now()
+                    for d in devices.values(): refresh(d)
+        except Exception: logging.exception('monitor')
+        sleep(5 if active else 1)
+
+def managed(d):return now()-d['beat']<25
+def online(d):return managed(d) or now()-d['seen']<24
+def refresh(d):
+    j=d['job']
+    if not j:return
+    elapsed=now()-j['start']
+    a=j['action']
+    msg=None
+    if a=='wake' and online(d): msg='已上线 · '+('系统已响应' if managed(d) else '网络已响应')
+    elif j.get('sent') and a=='restart' and managed(d) and d['uptime']+5<j['up']+elapsed: msg='重启成功 · 系统已响应'
+    elif j.get('sent') and a=='shutdown' and not online(d) and elapsed>35:msg='已离线 · 请核实电源'
+    elif a!='wake' and not j.get('sent') and elapsed>20:msg='客户端未接收，指令已取消'
+    elif elapsed>150:msg='超时 · 未确认结果'
+    if msg:d.update(note=strftime('%H:%M')+' '+msg,job=None)
+
+@app.before_request
+def guard():
+    secure=request.is_secure
+    if request.host!=host+(':5443' if secure else ':5000'):abort(403)
+    ip=request.remote_addr
+    if request.path!='/walls/upload' and request.method=='POST' and (request.content_length is None or request.content_length>8192):abort(413)
+    if request.path=='/favicon.ico':return '',204
+    if request.path in ('/agent','/agent/package','/agent/desktop'):
+        if not secure or not ip.startswith(prefix):abort(403)
+        return
+    request.local_mac=bool(macip and trusted) and ip==macip and neigh(macip).get(macip)==trusted
+    if request.path=='/client' and request.method in ('GET','HEAD'):
+        if secure or request.local_mac:return
+        return redirect('https://'+host+':5443/client')
+    if not secure and not request.local_mac:
+        if request.method in ('GET','HEAD') and request.path in pages:return redirect('https://'+host+':5443'+request.path)
+        abort(403)
+    if request.method=='POST' and request.headers.get('Origin')!=request.host_url.rstrip('/'):abort(403)
+    if request.path=='/login' and secure:return
+    if not request.local_mac and not session.get('auth'):
+        if request.path in pages:
+            session['destination']=request.path
+            return redirect('/login')
+        abort(401)
+    if request.method=='POST' and request.headers.get('X-Panel')!='1':abort(403)
+
+@app.after_request
+def headers(r):
+    r.headers.update({'Cache-Control':'no-store','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"})
+    return r
+
+@app.route('/login',methods=['GET','POST'])
+def login():
+    if not request.is_secure:abort(403)
+    error=''
+    if request.method=='POST':
+        ip=request.remote_addr
+        with lock:
+            fails[ip]=[t for t in fails[ip] if now()-t<300]
+            if len(fails[ip])>=6:return render_template('index.html',login=True,release=rollout.version,error='尝试次数过多，请 5 分钟后再试'),429
+            fails[ip].append(now())
+        value=hashlib.pbkdf2_hmac('sha256',request.form.get('password','').encode(),salt.encode(),600000).hex()
+        if hmac.compare_digest(value,digest):
+            with lock:fails.pop(ip,None)
+            destination=session.get('destination') if session.get('destination') in pages else '/'
+            session.clear()
+            session.permanent=True
+            session['auth']=True
+            return redirect(destination)
+        error='密码不正确，请重试'
+    return render_template('index.html',login=True,release=rollout.version,error=error)
+
+@app.post('/logout')
+def logout():
+    session.clear()
+    return jsonify(ok=True)
+
+def membership(d):
+    if d['id'] in newcomers:return newcomers[d['id']]['group']
+    if d['id'] in profiles:return profiles[d['id']]['group']
+    return 'teachers' if d['name']=='教师机' or d['name'].startswith('口语测试电脑') else 'students'
+
+def group_devices(group):
+    if group not in ('students','teachers','ungrouped'):abort(400)
+    with lock:return {k:d for k,d in devices.items() if membership(d)==group}
+
+@app.post('/enrollment')
+def edit_enrollment():
+    data=request.get_json()
+    key=data.get('id')
+    name=data.get('name')
+    if not isinstance(name,str) or not 1<=len(name.strip())<=30 or not name.strip().isprintable():abort(400)
+    with lock:
+        if not isinstance(key,str) or key not in devices:abort(404)
+        group_devices(data.get('group'))
+        d=devices[key]
+        name=name.strip()
+        if d['job'] or rollout.busy(d) or data.get('from')!=membership(d):abort(409)
+        if any(row['name'].casefold()==name.casefold() and row!=d for row in devices.values()):abort(409)
+        if data.get('previous',d['name'])!=d['name']:abort(409)
+        if key in newcomers:
+            prior=newcomers[key]
+            newcomers[key]=dict(prior,group=data['group'],name=name)
+            try:save_enrollment()
+            except OSError:
+                newcomers[key]=prior
+                raise
+        else:
+            profile=dict(group=data['group'],name=name)
+            tmp=profiles_file.with_suffix('.new')
+            tmp.write_text(json.dumps({**profiles,key:profile},ensure_ascii=False))
+            tmp.replace(profiles_file)
+            profiles[key]=profile
+        d['name']=name
+        return jsonify(ok=True)
+
+@app.get('/wallpapers')
+@app.get('/ungrouped')
+@app.get('/teachers')
+@app.get('/')
+def index():
+    global last_view
+    group=pages[request.path]
+    if group!='library':last_view=now()
+    return render_template('index.html',local=request.local_mac,group=group,
+                           label=labels[group],release=rollout.version)
+
+@app.get('/client')
+def client():
+    return send_file('ClassPowerSetup.exe',as_attachment=True,mimetype='application/octet-stream')
+
+@app.get('/state')
+def state():
+    global last_view
+    last_view=now()
+    with lock:
+        rows=[]
+        for d in group_devices(request.args.get('group','students')).values():
+            refresh(d)
+            rows.append(dict(enrolled=d['id'] in newcomers,last_ip=newcomers.get(d['id'],{}).get('ip',''),id=d['id'],name=d['name'],macs=d['macs'],ip=d['ip'] if online(d) else '',disabled=d['disabled'],online=online(d),managed=managed(d),note=d['note'],busy=bool(d['job']) or rollout.busy(d),version=rollout.record(d).get('version',''),update=rollout.status(d),wall=walls.report(d)))
+        return jsonify(rows=rows,release=rollout.version,checked=last_check if now()-checked_at<25 else "")
+
+def wake(d):
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
+        s.setsockopt(socket.SOL_SOCKET,socket.SO_BROADCAST,1)
+        for m in d['macs']:
+            s.sendto(b'\xff'*6+bytes.fromhex(m.replace(':',''))*16,(prefix+'255',9))
+
+@app.post('/action')
+def action():
+    data=request.get_json()
+    k,a=data.get('id'),data.get('action')
+    count=0
+    with lock:
+        selected=group_devices(data.get('group'))
+        if a not in ('wake','restart','shutdown') or not isinstance(k,str) or (k!='all' and k not in selected):abort(400)
+        eligible=[]
+        for d in selected.values() if k=='all' else [selected[k]]:
+            refresh(d)
+            if d['disabled'] or d['job'] or rollout.busy(d):continue
+            if a=='wake':
+                if online(d):continue
+            elif not managed(d):continue
+            eligible.append(d)
+        if k=='all' and a in ('shutdown','restart'):
+            # Require an exact match to the list reviewed in the confirmation dialog.
+            if not eligible or data.get('targets')!=sorted(d['id'] for d in eligible):abort(409)
+        for d in eligible:
+            if a=='wake':
+                try:wake(d)
+                except OSError:
+                    d['note']='唤醒包发送失败'
+                    continue
+            d.update(job=dict(action=a,start=now(),id=secrets.token_hex(12),up=d['uptime']),note='已发送 · 等待上线' if a=='wake' else '等待客户端接收')
+            print(strftime('%F %T'),request.remote_addr,a,d['name'],flush=True)
+            count+=1
+    return jsonify(count=count)
+
+@app.post('/publish')
+def publish():
+    if request.get_json().get('version')!=rollout.version:abort(409)
+    with lock:
+        count=rollout.publish(group_devices(request.get_json().get('group')))
+        print(strftime('%F %T'),request.remote_addr,'update',rollout.version,count,flush=True)
+        return jsonify(count=count)
+
+@app.get('/agent/package')
+def package():
+    ip=request.remote_addr
+    mac=neigh(ip).get(ip)
+    if mac not in owners:abort(403)
+    with lock:
+        d=devices[owners[mac]]
+        if d['disabled'] or not rollout.authorize(d,ip,mac,request.headers.get('X-Update-ID','')):abort(403)
+    return send_file('ClassPowerSetup.exe',as_attachment=True,mimetype='application/octet-stream')
+
+@app.get('/walls')
+def library():return walls.library()
+
+@app.post('/walls/upload')
+def upload():return walls.upload()
+
+@app.get('/walls/image/<key>')
+def preview(key):return walls.preview(key)
+
+@app.post('/walls/delete/<key>')
+def delete_image(key):return walls.remove(key)
+
+@app.post('/walls/send')
+def send_wall():
+    data=request.get_json()
+    with lock:return walls.assign(group_devices(data.get('group')),data)
+
+@app.post('/agent/desktop')
+def desktop():
+    ip=request.remote_addr
+    mac=neigh(ip).get(ip)
+    data=request.get_json()
+    if mac not in owners or mac not in data.get('macs',[]):abort(403)
+    d=devices[owners[mac]]
+    if d['disabled']:abort(403)
+    return walls.desktop(d,data)
+
+@app.post('/agent')
+def agent():
+    data=request.get_json()
+    ip=request.remote_addr
+    mac=neigh(ip).get(ip)
+    if not mac or not isinstance(data.get('macs'),list) or mac not in data['macs']:abort(403)
+    up=data.get('uptime')
+    if type(up)!=int or up<0:abort(400)
+    with lock:
+        if mac not in owners:enroll(ip,mac,data.get('version'))
+        d=devices[owners[mac]]
+        entry=newcomers.get(d['id'])
+        if entry and entry['ip']!=ip:
+            entry['ip']=ip
+            save_enrollment()
+            hints[d['id']]=ip
+        if d['disabled']:abort(403)
+        d.update(beat=now(),ip=ip,uptime=up)
+        refresh(d)
+        update=rollout.heartbeat(d,data,mac,ip)
+        if update:return jsonify(update)
+        j=d['job']
+        if j and j['action']!='wake':
+            if not j.get('sent'):
+                j['sent']=True
+                d['note']='已下发 · 等待'+('重启' if j['action']=='restart' else '关机')
+                return jsonify(id=j['id'],action=j['action'],mac=mac)
+            if data.get('ack')==j['id'] and data.get('result')!='accepted':
+                d.update(job=None,note='系统拒绝操作')
+        return jsonify(walls.command(d,mac) if not d['job'] else {})
+
+if __name__=='__main__':
+    tls=Server((host,5443),app,numthreads=12,timeout=10)
+    tls.ssl_adapter=BuiltinSSLAdapter(str(config/'cert.pem'),str(config/'key.pem'))
+    http=Server((host,5000),app)
+    tls.prepare()
+    http.prepare()
+    Thread(target=monitor,daemon=True).start()
+    Thread(target=http.serve,daemon=True).start()
+    tls.serve()

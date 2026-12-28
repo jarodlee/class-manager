@@ -1,0 +1,15 @@
+[Unit]
+Description=Check registered classroom IP addresses
+[Service]
+User=wolpanel
+ExecStart=/usr/sbin/arp-scan -q -I eth0 --retry=3 --file=/etc/wolpanel/targets
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RuntimeMaxSec=7

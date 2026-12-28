@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% if label %}{{label}} · {% endif %}机房电源控制台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#192e43;font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{width:min(1180px,94%);margin:28px auto 60px}header,.line,.controls,.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.line{justify-content:space-between}header{margin-bottom:24px}h1,h2,p{margin:0}h1{font-size:clamp(22px,4vw,30px);letter-spacing:-.5px}small,.muted{font-size:13px;color:#5d6d80}a{color:#1558a5;text-decoration:none}button,input,select{font:inherit;border-radius:9px;padding:9px 14px;border:1px solid #d9e1eb;color:inherit;background:white;min-height:42px}button,select{cursor:pointer}button:hover:enabled{filter:brightness(.95)}button:disabled{color:#8b99a8;background:#f7f9fc;cursor:default}button.primary{background:#155cd0;border-color:#155cd0;color:white;font-weight:600}button.danger:enabled,.error{color:#b63337}.summary{background:#132e50;color:white;border-radius:18px;padding:22px 26px;display:flex;align-items:center;gap:6%;flex-wrap:wrap}.summary span{color:#c8d8eb;font-size:13px}.summary b{display:block;font-size:30px;line-height:1.3;font-weight:600;font-variant-numeric:tabular-nums}#on{color:#6ceaca}.summary button{margin-left:auto;background:#f7fbff;color:#15468e;border:none;font-weight:600}.controls{margin:22px 0 16px}.controls input{width:230px;min-width:0}.controls small{margin-left:auto}#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(265px,100%),1fr));gap:14px}article,dialog,.login{background:white;border:1px solid #dfe6ee;border-radius:15px;padding:17px;box-shadow:0 2px 4px #20365604}article strong{font-size:19px}article .tag{font-size:12px;padding:4px 9px;border-radius:20px;background:#eef2f7;color:#546477}.tag.live{background:#dbf6ee;color:#04644e}.tag.busy{background:#fff2d5;color:#884800}article small{display:block;font:12px/1.7 ui-monospace,monospace;margin:9px 0;overflow-wrap:anywhere}.note{font-size:13px;color:#34547c;min-height:24px;margin-bottom:9px}.actions{gap:6px}.actions button{flex:1;padding:6px;font-size:14px}.actions button:first-child:enabled{background:#eaf2ff;color:#134faf;border-color:#eaf2ff}dialog,.login{width:min(410px,92%);padding:26px;box-shadow:0 16px 56px #16305215}dialog::backdrop{background:#0c203b77}dialog p,.login p{margin:14px 0 22px}.login{margin:16vh auto}.login input,.login button{width:100%;margin-top:12px}details{margin:16px 0;color:#55687e;font-size:14px}summary{cursor:pointer}#toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);padding:11px 20px;border-radius:12px;background:#122e50;color:white;width:max-content;max-width:94%}#warning{color:#ae3333}button:focus-visible,a:focus-visible{outline:3px solid #68abf9} @media(max-width:680px){main{width:92%;margin-top:18px}.summary{justify-content:space-between;padding:17px;gap:12px}.summary button{width:100%;margin-top:6px}.summary b{font-size:25px}.controls input{flex:1}.controls small{width:100%}header{margin-bottom:14px}#grid{gap:10px}}
+
+.download{border-top:1px solid #dfe6ee;margin-top:22px;padding-top:18px;text-align:center}
+.download a{display:block;font-weight:600;border-radius:9px;padding:11px;background:#eaf2ff}
+.download a:hover{background:#daeaff}
+.download small{display:block;margin-top:8px}
+
+nav{display:flex;gap:6px;margin:0 0 16px;padding:4px;border-radius:12px;background:#e4eaf2;width:fit-content}
+nav a{color:#44576e;padding:9px 22px;border-radius:9px;text-align:center;font-weight:600}
+nav [aria-current]{background:#fff;color:#1558a5;box-shadow:0 1px 4px #2036561a}
+@media(max-width:600px){nav{width:100%}nav a{flex:1;padding:9px 4px}}
+#gallery{padding:14px 18px;background:white;border:1px solid #dfe6ee;border-radius:14px;margin:15px 0}
+#gallery summary{font-size:16px;font-weight:600;color:#193a62}
+#wallsummary{font-weight:400;margin-left:9px}
+#gallery .line{margin:12px 0}
+#wallmsg,.wallline{overflow-wrap:anywhere;color:#235796;font-size:13px}
+#wallmsg:not(:empty){margin-top:10px}
+#thumbs{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));max-height:340px;overflow:auto;margin-top:12px}
+#thumbs button{min-width:0;padding:5px;border:2px solid transparent;background:#f1f5fb;text-align:left}
+#thumbs button[aria-pressed=true]{border-color:#155cd0;background:#eaf2ff}
+#thumbs img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;border-radius:5px}
+#thumbs span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:5px;font-size:13px}
+#wallimage{display:block;width:100%;max-height:32vh;object-fit:contain;margin-top:12px}
+#deletewall{color:#ad3232}
+.wallline:not(:empty){margin-bottom:8px}
+@media(max-width:600px){ #gallery{padding:12px}#sendwall,#upload{width:100%}#thumbs{grid-template-columns:1fr 1fr}}
+
+nav{width:auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+nav a{padding:10px 4px;white-space:nowrap}
+#thumbs{max-height:none;grid-template-columns:repeat(auto-fill,minmax(min(215px,100%),1fr))}
+#thumbs article{padding:10px;min-width:0}
+#thumbs .line{margin:3px 0}
+#thumbs strong{color:#155cd0;font-size:18px}
+#thumbs img{object-fit:contain;background:#eff3f8}
+#thumbs button{padding:4px 9px;font-size:14px}
+.filename{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#selectedpic{width:210px;max-width:100%;aspect-ratio:16/9;display:block;object-fit:contain;background:#eff3f8;border-radius:8px}
+#gallery select,#devname,#wallsearch{max-width:100%;min-width:0}
+#wallnumber{width:min(480px,100%)}
+#devname,#wallsearch{width:100%}
+#editdevice select{width:100%}
+.edit{width:100%;margin-top:9px;color:#1558a5}
+#dispatch label{display:block;max-width:100%}
+@media(max-width:600px){nav a{font-size:13px}#dispatch label,#preview,#selectedpic,#target{width:100%} #gallery{padding:13px}}
+@media(max-width:355px){nav{grid-template-columns:1fr 1fr}}
+
+.batch{margin:26px 0 0;padding:18px;border:1px solid #d9e1eb;border-radius:15px;background:#fff;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.batch small{display:block;margin-top:4px}
+.batch .actions{min-width:250px;gap:10px}
+.batch button{min-height:46px;padding:10px 15px;font-size:15px;font-weight:600}
+#shutdownAll:enabled{border-color:#edbebe;background:#fff4f4;color:#aa252c}
+#restartAll:enabled{border-color:#aac4ee;background:#f0f6ff;color:#174f9a}
+#message{white-space:pre-line;max-height:45vh;overflow:auto;overflow-wrap:anywhere}
+#ok[data-kind="shutdown"]{background:#b52b36;border-color:#b52b36}
+@media(max-width:650px){.batch .actions{min-width:0;width:100%}.batch{padding:15px}}
+</style></head><body>
+{% if login %}
+<form class="login" action="/login" method="post"><h1>机房电源控制台</h1><p class="muted">请输入管理密码以查看机位和操作电源。</p>
+<label for="password">管理密码</label><input id="password" type="password" name="password" required maxlength="128" autocomplete="current-password">
+<div class="error">{{error}}</div><button class="primary">登录</button>
+<div class="download"><a href="/client?v={{release}}" download="ClassPowerSetup.exe">↓ 下载 Windows 客户端</a><small>v{{release}} · Windows 7–11 · 32 / 64 位 · 无需登录</small></div>
+</form>
+{% else %}
+<main><header><div><h1>机房电源控制台</h1><small>Class Manager　/　{% if local %}本机免密{% else %}已登录{% endif %}</small></div>
+<div class="line"><a href="/client?v={{release}}">下载 Windows 安装程序 ↓</a>{% if not local %}<button id="logout">退出</button>{% endif %}</div></header>
+<nav aria-label="控制台">{% for item,link,title in [('students','/','学生电脑'),('teachers','/teachers','教师电脑'),('ungrouped','/ungrouped','未分组'),('library','/wallpapers','壁纸库')] %}<a href="{{link}}" {% if group==item %}aria-current="page"{% endif %}>{{title}}</a>{% endfor %}</nav>
+{% if group=='library' %}
+<section id="gallery">
+<div class="line"><div><h2>壁纸库 <small id="wallcount"></small></h2>
+<p class="muted">上传后自动编号，切换到电脑分组即可按编号下发。</p></div>
+<input hidden id="files" type="file" multiple accept="image/jpeg,image/png,image/webp">
+<button class="primary" id="upload">＋ 上传壁纸</button></div>
+<small>可多选 JPG、PNG、WebP。单张不超过 12 MB、2400 万像素，最多保存 100 张。重复图片沿用原编号。</small>
+<div class="line"><input id="wallsearch" type="search" placeholder="搜索编号或文件名" aria-label="搜索编号或文件名"></div>
+<p id="wallmsg" role="status"></p><div id="thumbs"></div>
+<p id="noimages" class="muted"></p></section></main>
+<dialog id="removeConfirm"><h2>删除壁纸</h2><p id="deleteInfo"></p><div class="actions"><button autofocus id="cancelDelete">取消</button><button class="danger" id="deleteNow">确认删除</button></div></dialog>
+<script>
+const $=id=>document.getElementById(id);
+let images=[],deleting,wallBusy=false;
+function paintWalls(){
+ const q=$('wallsearch').value.trim().replace(/^#/,'').toLowerCase();
+ const list=images.filter(i=>i.number.includes(q)||i.name.toLowerCase().includes(q));
+ $('wallcount').textContent=images.length+' / 100';
+ $('thumbs').replaceChildren(...list.map(i=>{
+  const card=document.createElement('article'),img=document.createElement('img'),txt=document.createElement('div'),meta=document.createElement('small'),row=document.createElement('div'),tag=document.createElement('strong'),del=document.createElement('button'),a=document.createElement('a');
+  img.src='/walls/image/'+i.key+'?small=1';img.loading='lazy';img.alt='查看壁纸 #'+i.number;
+  a.href='/walls/image/'+i.key;a.target='_blank';a.rel='noopener';a.append(img);
+  txt.textContent=i.name;txt.className='filename';txt.title=i.name;
+  meta.textContent=i.width+' × '+i.height;tag.textContent='#'+i.number;row.className='line';
+  del.textContent='删除';del.className='danger';del.onclick=()=>{deleting=i;$('deleteInfo').textContent='从共享图库删除 #'+i.number+' · '+i.name+'？已使用的壁纸需要先更换。';$('removeConfirm').showModal()};
+  row.append(tag,del);card.append(a,row,txt,meta);return card
+ }));
+ $('noimages').textContent=list.length?'':images.length?'没有匹配的壁纸。':'暂无壁纸，点击“上传壁纸”添加第一张。'
+}
+async function loadWalls(){
+ const r=await fetch('/walls');if(!r.ok)throw Error();images=(await r.json()).items;paintWalls()
+}
+$('wallsearch').oninput=paintWalls;
+$('cancelDelete').onclick=()=>$('removeConfirm').close();
+$('deleteNow').onclick=async()=>{
+ $('removeConfirm').close();
+ try{
+ const r=await fetch('/walls/delete/'+deleting.key,{method:'POST',headers:{'X-Panel':'1','Content-Type':'application/json'},body:'{}'});
+ if(r.status===409){$('wallmsg').textContent='这张壁纸仍有机位使用，请先更换。';return}
+ if(!r.ok)throw Error();
+ $('wallmsg').textContent='已删除 #'+deleting.number;await loadWalls()
+ }catch{$('wallmsg').textContent='删除未确认，请刷新查看。'}
+};
+if($('logout'))$('logout').onclick=async()=>{await fetch('/logout',{method:'POST',headers:{'X-Panel':'1'},body:'{}'});location.replace('/')};
+loadWalls().catch(()=>$('wallmsg').textContent='无法读取壁纸库，请刷新重试。')
+$('upload').onclick=()=>$('files').click();
+$('files').onchange=async()=>{
+ const files=Array.from($('files').files);if(!files.length)return;
+ $('files').value='';$('upload').disabled=true;wallBusy=true;
+ let count=0,errors=[],numbers=[];$('wallsearch').value='';
+ try{
+ for(const file of files){
+  $('wallmsg').textContent='上传中 · '+(count+errors.length+1)+' / '+files.length;
+  try{
+   if(file.size>12*1024*1024)throw Error('超过 12 MB');
+   const r=await fetch('/walls/upload?name='+encodeURIComponent(file.name),{method:'POST',headers:{'X-Panel':'1','Content-Type':'application/octet-stream'},body:file,signal:AbortSignal.timeout(60000)});
+   if(!r.ok)throw Error(({409:'图库已满',413:'文件过大',422:'格式或像素超限',429:'其他图片正在处理'})[r.status]||'上传失败');
+   numbers.push('#'+(await r.json()).number);count++
+  }catch(e){errors.push(file.name+' · '+e.message)}
+ }
+ await loadWalls();$('wallmsg').textContent=(count?'壁纸编号 '+numbers.join('、')+'。':'')+errors.join('，')
+ }catch{$('wallmsg').textContent='请刷新查看上传结果'}finally{wallBusy=false;$('upload').disabled=false}
+};
+</script>
+{% else %}
+{% if group=='ungrouped' %}<p class="muted" style="margin-bottom:12px">新电脑首次连接后会自动出现在这里。可通过“改名与分组”分配到学生或教师页面。</p>{% endif %}
+<section class="summary"><div><span>启用机位</span><b id="total">—</b></div><div><span>在线</span><b id="on">—</b></div><div><span>未响应</span><b id="off">—</b></div><div><span>已接入</span><b id="ready">—</b></div><button id="all" disabled>全部唤醒</button></section>
+<section class="line" style="margin:18px 0"><div><strong id="release">Windows 客户端</strong><br><small id="rollup">等待版本信息</small><br><small>“疑似未安装”表示从未收到客户端上报，也可能是安装后尚未连通。</small></div><button class="primary" id="publish" disabled>下发更新</button></section>
+<details id="gallery">
+<summary>下发壁纸 <small id="wallsummary">按编号选择</small></summary>
+<div class="line"><p class="muted">壁纸拉伸铺满桌面，离线电脑登录后补收。需客户端 1.3.0 或更高版本。</p><a href="/wallpapers">管理壁纸库 ↗</a></div>
+<p id="wallmsg" role="status"></p>
+<div id="dispatch" hidden>
+<label>壁纸编号 <select id="wallnumber" aria-label="选择壁纸编号"></select></label>
+<div class="line"><a id="preview" target="_blank" rel="noopener"><img alt="所选壁纸预览" id="selectedpic"></a>
+<label>下发到 <select id="target" aria-label="壁纸下发范围"></select></label><button class="primary" id="sendwall">下发壁纸</button></div>
+</div>
+</details>
+<dialog id="editdevice"><h2>改名与分组</h2><small>仅更改控制台中的名称和分组，不修改 Windows 计算机名。</small>
+<p><label>电脑名称<input id="devname" maxlength="30" required></label></p>
+<p><label>所属分组 <select id="devgroup"><option value="ungrouped">未分组</option><option value="students">学生电脑</option><option value="teachers">教师电脑</option></select></label></p>
+<p id="editerror" class="error"></p><div class="actions"><button id="canceledit">取消</button><button id="saveedit" class="primary">保存</button></div></dialog>
+<dialog id="wallconfirm"><h2 id="walltitle"></h2><img alt="壁纸预览" id="wallimage"><p id="walltext"></p><div class="actions"><button id="cancelwall" autofocus>取消</button><button id="wallok" class="primary">确认下发</button></div></dialog>
+<details><summary>如何确认开机和启用重启、关机？</summary>
+<p>“网络在线”表示收到登记网卡的 ARP 或 Ping 响应，“已接入”表示 Windows 客户端已响应。未响应也可能是防火墙拦截或地址变化。发出唤醒包后最多跟踪 150 秒。关机后只能确认失去连接。</p>
+<p>下发更新适用于 1.2.0 起的客户端。离线机位下次接入时自动检查，已是最新的跳过。旧版需先用教学软件覆盖安装一次。更新只重启客户端。</p><p>Windows 7 的 32 位和 64 位系统使用同一安装包，自动选择对应版本。双击 ClassPowerSetup.exe 并确认管理员授权，无需解压。教学软件批量下发时，以管理员或 SYSTEM 身份执行 <code>ClassPowerSetup.exe /S</code>（大写 S）。约 10 秒后查看“已接入”。{% if group=='students' %}改名或调整分组后，仍按原网卡地址识别电脑。{% endif %}</p></details>
+<div class="controls"><input type="search" placeholder="查找机位、IP 或网卡地址" aria-label="查找机位" id="q"><select id="filter" aria-label="状态"><option value="all">全部机位</option><option value="live">在线</option><option value="off">未响应</option><option value="ready">已接入</option><option value="upgrade">待更新</option><option value="missing">疑似未安装</option><option value="current">已是最新</option><option value="updating">更新中</option><option value="busy">操作中</option><option value="disabled">已停用</option></select><small id="clock">正在检测…</small></div>
+<p role="alert" id="warning"></p><section id="grid"></section><p id="empty" hidden>没有符合条件的机位</p>
+<footer class="batch" aria-label="本组批量操作">
+<div><strong>{{label}} · 批量操作</strong><small id="batchCount">正在检查可操作的电脑…</small><small>包括筛选隐藏的电脑，跳过离线、未接入和忙碌的机位。</small></div>
+<div class="actions"><button disabled id="shutdownAll">全部关机</button><button disabled id="restartAll">全部重启</button></div>
+</footer></main>
+<dialog id="confirm"><h2 id="title"></h2><p id="message"></p><div class="actions"><button id="cancel" autofocus>取消</button><button class="primary" id="ok">确认</button></div></dialog><div id="toast" role="status" hidden></div>
+<script>
+const $=id=>document.getElementById(id),dlg=$('confirm'),labels={wake:'唤醒',restart:'重启',shutdown:'关机'};
+let release="",data=[],selected,timer,pending=false,healthy=false;
+function info(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,4000)}
+function availablePower(){return data.filter(d=>d.managed&&!d.disabled&&!d.busy)}
+function askBatch(action){
+ const targets=availablePower();
+ if(!targets.length||pending||!healthy)return;
+ selected={id:'all',action,group:'{{group}}',targets:targets.map(d=>d.id).sort()};
+ $('title').textContent='{{label}} · 全部'+labels[action];
+ $('message').textContent='将'+labels[action]+'以下 '+targets.length+' 台电脑，包括筛选隐藏的机位。请先确认所有人已保存文件。\n\n'+targets.map(d=>d.name).join('、');
+ $('ok').textContent='确认'+labels[action]+' '+targets.length+' 台';
+ $('ok').dataset.kind=action;
+ dlg.showModal()
+}
+$('shutdownAll').onclick=()=>askBatch('shutdown');
+$('restartAll').onclick=()=>askBatch('restart');
+dlg.addEventListener('close',()=>{delete $('ok').dataset.kind});
+function ask(d,action){
+ selected={id:d.id,action,group:'{{group}}'};$('title').textContent=labels[action]+' · '+d.name;
+ $('message').textContent=d.id==='all'?'仅唤醒「{{label}}」页所有未响应且启用的电脑，包括当前筛选之外的机位。':'网卡 '+d.macs.join(' / ')+(action==='wake'?'。发送后将自动检测上线情况。':'。操作将中断当前使用，请先确认文件已保存。');
+ $('ok').textContent='确认'+labels[action];dlg.showModal()
+}
+$('publish').onclick=()=>{
+ selected={version:release,group:'{{group}}'};$('title').textContent='下发客户端更新 · '+release;
+ $('message').textContent='仅向「{{label}}」页全部启用机位发布此版本，包括当前筛选之外的机位。仅更新支持自动升级且版本较低的客户端，离线机位下次接入时检查。不会重启电脑。';
+ $('ok').textContent='确认下发';dlg.showModal()
+};
+$('cancel').onclick=()=>dlg.close();$('all').onclick=()=>ask({id:'all',name:'所有未响应机位'},'wake');
+async function post(path,body){return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Panel':'1'},body:JSON.stringify(body),signal:AbortSignal.timeout(8000)})}
+if($('logout'))$('logout').onclick=async()=>{await post('/logout',{});location.replace('/')};
+$('ok').onclick=async()=>{dlg.close();pending=true;draw();try{let r=await post(selected.version?'/publish':'/action',selected);if(r.status===409&&selected.targets){info('可操作电脑已变化，本次未执行，请重新确认');return}if(!r.ok)throw Error();let n=(await r.json()).count;if(selected.version){info(n?'已为 '+n+' 台登记更新，等待版本回报':'暂无新增更新任务');return}info(n?'已提交 '+n+' 台，请查看机位反馈':'没有可操作的机位，请检查最新状态')}catch{info('提交结果未知，请先核实机位状态')}finally{pending=false;update()}};
+function clientState(d){
+ if(!d.version)return 'missing';
+ if(['已是最新','版本较新'].includes(d.update))return 'current';
+ if(['等待下载','已请求安装包','安装中'].includes(d.update))return 'updating';
+ return 'upgrade'
+}
+function clientLabel(d){
+ const kind=clientState(d);
+ if(kind==='missing')return '疑似未安装 · 从未上报';
+ if(d.version==='legacy')return '待更新 · 需手动覆盖安装';
+ const prefix='v'+d.version+' · ';
+ if(kind==='upgrade')return prefix+'待更新'+(d.update==='可更新'?'':' · '+d.update);
+ return prefix+d.update
+}
+function draw(){
+ const active=data.filter(d=>!d.disabled),off=active.filter(d=>!d.online);
+ $('total').textContent=active.length;$('off').textContent=healthy?off.length:'—';$('on').textContent=healthy?active.length-off.length:'—';$('ready').textContent=active.filter(d=>d.managed).length;
+ const nPower=availablePower().length;
+ $('batchCount').textContent=healthy?'可操作 '+nPower+' 台，共 '+active.length+' 台':'等待检测结果';
+ $('shutdownAll').disabled=$('restartAll').disabled=pending||!healthy||!nPower;
+ $('all').disabled=pending||!healthy||!off.some(d=>!d.busy);
+ $('release').textContent='Windows 客户端 · '+(release||'—');
+ $('publish').disabled=pending||!release||!healthy||!active.length;
+ const tally=kind=>active.filter(d=>clientState(d)===kind).length;
+ $('rollup').textContent='已是最新 '+tally('current')+'　待更新 '+tally('upgrade')+'　疑似未安装 '+tally('missing')+'　更新中 '+tally('updating');
+ wallTargets();
+ const assigned=active.filter(d=>d.wall);
+ $('wallsummary').textContent=assigned.length?'已应用 '+assigned.filter(d=>d.wall.status==='已应用').length+' / '+assigned.length:'按编号选择';
+ for(const el of Array.from($('grid').children))if(!data.some(d=>d.id===el.id))el.remove();
+ let shown=0;
+ for(const d of data){
+ let el=$(d.id);
+ if(!el){el=document.createElement('article');el.id=d.id;el.innerHTML='<div class="line"><strong></strong><span></span></div><small></small><p class="note"></p><div class="wallline"></div><div class="actions"></div>';
+ for(const key of Object.keys(labels)){let b=document.createElement('button');b.textContent=labels[key];b.onclick=()=>{const current=data.find(x=>x.id===d.id);if(current)ask(current,key)};if(key==='shutdown')b.className='danger';el.lastChild.append(b)}
+ {const b=document.createElement('button');b.className='edit';b.textContent='改名与分组';b.onclick=()=>editDevice(d.id);el.append(b)}
+ $('grid').append(el)}
+ let f=$('filter').value;
+ el.hidden=!([d.name,d.ip,d.last_ip,...d.macs].join(' ').toLowerCase().includes($('q').value.trim().toLowerCase())&&({all:true,live:!d.disabled&&d.online,off:!d.disabled&&!d.online,ready:d.managed,[clientState(d)]:!d.disabled,busy:d.busy,disabled:d.disabled})[f]);
+ if(el.hidden)continue;shown++;
+ el.querySelector('strong').textContent=d.name;
+ let tag=el.querySelector('span');tag.className='tag '+(d.disabled?'':d.busy?'busy':d.online?'live':'');tag.textContent=d.disabled?'已停用':d.busy?'操作中':d.managed?'已接入':d.online?'网络在线':healthy?'未响应':'待检测';
+ el.querySelector('small').textContent=d.macs.join(' / ').toUpperCase()+' · '+clientLabel(d);
+ el.querySelector('p').textContent=d.note||(d.ip?d.ip+' · '+(d.managed?'系统已响应':'网络已响应'):'')||(d.disabled?'已排除':d.last_ip?'最近地址 '+d.last_ip:'等待网络响应');
+ el.querySelector('.wallline').textContent=d.wall?'壁纸 #'+d.wall.number+' · '+d.wall.status+' · '+d.wall.name:'';
+ el.querySelectorAll('.actions button').forEach((b,i)=>{b.disabled=!healthy||pending||d.disabled||d.busy||(i===0?d.online:!d.managed);b.title=i&&!d.managed?'需接入 Windows 客户端':''})
+ }
+ $('empty').textContent=wallGroup==='ungrouped'&&!data.length?'暂无未分组电脑。':'没有符合条件的机位';$('empty').hidden=shown>0
+}
+$('filter').onchange=draw;$('q').oninput=draw;
+let images=[],chosen='',wallAction,wallBusy=false;
+const wallGroup='{{group}}',wallLabel='{{label}}';
+function wallTargets(){
+ const sel=$('target'),before=sel.value;
+ const available=data.filter(d=>!d.disabled);
+ $('sendwall').disabled=!available.length;
+ const stamp=JSON.stringify(available.map(d=>[d.id,d.name]));
+ if(sel.dataset.stamp===stamp)return;
+ sel.dataset.stamp=stamp;
+ sel.replaceChildren(new Option(wallLabel+' · 全部 '+available.length+' 台','all'),...available.map(d=>new Option(d.name,d.id)));
+ if(available.some(x=>x.id===before))sel.value=before
+}
+let editing;
+function editDevice(id){
+ editing=data.find(d=>d.id===id);
+ if(!editing)return;
+ $('devname').value=editing.name;$('devgroup').value=wallGroup;$('editerror').textContent='';$('editdevice').showModal()
+}
+$('canceledit').onclick=()=>$('editdevice').close();
+$('saveedit').onclick=async()=>{
+ const name=$('devname').value.trim();
+ if(!name){$('editerror').textContent='请填写电脑名称';return}
+ try{
+ const r=await post('/enrollment',{id:editing.id,previous:editing.name,name,from:wallGroup,group:$('devgroup').value});
+ if(!r.ok){$('editerror').textContent='请检查名称是否重复、机位信息是否已更改或电脑是否忙碌。';return}
+ $('editdevice').close();info('已保存到「'+$('devgroup').selectedOptions[0].text+'」');update()
+ }catch{$('editerror').textContent='请刷新核对保存结果。'}
+};
+function paintWalls(){
+ const row=images.find(i=>i.key===chosen);
+ $('dispatch').hidden=!row;
+ if(row){$('preview').href='/walls/image/'+row.key;$('selectedpic').src='/walls/image/'+row.key+'?small=1'}
+}
+$('wallnumber').onchange=()=>{chosen=$('wallnumber').value;paintWalls()};
+async function loadWalls(){
+ let r=await fetch('/walls');if(!r.ok)throw Error();
+ images=(await r.json()).items.sort((a,b)=>Number(a.number)-Number(b.number));
+ if(!images.some(i=>i.key===chosen))chosen=images[0]?.key||'';
+ $('wallnumber').replaceChildren(...images.map(i=>new Option('#'+i.number+' · '+i.name,i.key)));
+ $('wallnumber').value=chosen;
+ paintWalls();wallTargets();
+ $('wallmsg').textContent=images.length?'':'暂无可选壁纸，请先到壁纸库上传。'
+}
+$('gallery').ontoggle=()=>{if($('gallery').open)loadWalls().catch(()=>$('wallmsg').textContent='无法读取壁纸库，请刷新重试。')};
+$('sendwall').onclick=()=>{
+ const image=images.find(i=>i.key===chosen);
+ if(!image||!data.length)return;
+ const sel=$('target');
+ wallAction={key:chosen,number:image.number,group:wallGroup,target:sel.value};
+ $('walltitle').textContent='下发壁纸 #'+image.number;
+ $('wallimage').src='/walls/image/'+chosen+'?small=1';
+ $('walltext').textContent=image.name+' 将下发到「'+sel.selectedOptions[0].text+'」，替换当前壁纸并拉伸铺满。'+(sel.value==='all'?'包括本页被筛选隐藏的机位。':'');
+ $('wallconfirm').showModal()
+};
+$('cancelwall').onclick=()=>$('wallconfirm').close();
+$('wallok').onclick=async()=>{
+ const a=wallAction;$('wallconfirm').close();
+ try{
+  const r=await post('/walls/send',a);
+  if(!r.ok){info('壁纸或机位有变化，请重新选择');await loadWalls();return}
+  const msg='壁纸 #'+a.number+' 已安排下发到 '+(await r.json()).count+' 台电脑';
+  info(msg);$('wallmsg').textContent=msg;update()
+ }catch{info('结果未知，请刷新核对')}
+};
+let rev=0;
+async function update(){const n=++rev;try{const r=await fetch('/state?group={{group}}',{signal:AbortSignal.timeout(7000)});if(r.status===401||r.status===403){location.reload();return}const s=await r.json();if(n!==rev)return;release=s.release;data=s.rows;healthy=!!s.checked;$('clock').textContent=healthy?'自动检测 · '+s.checked:'首次检测中…';$('warning').textContent=''}catch{healthy=false;$('warning').textContent='连接中断，显示上次结果，正在重连…'}draw()}
+update();setInterval(()=>{if(!document.hidden)update()},4000);document.onvisibilitychange=()=>{if(!document.hidden)update()};
+</script>{% endif %}{% endif %}</body></html>

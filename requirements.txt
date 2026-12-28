@@ -1,0 +1,4 @@
+Flask>=3.0,<4
+cheroot>=10
+Pillow>=11
+cryptography>=40

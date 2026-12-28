@@ -1,0 +1,72 @@
+import tempfile,os,hashlib,importlib
+with tempfile.TemporaryDirectory() as tmp:
+    os.environ['STATE_DIRECTORY']=tmp
+    import panel as p,rollout as r
+    c=p.app.test_client()
+    key=next(iter(p.devices))
+    d=p.devices[key]
+    ip='192.0.2.11'
+    mac=d['macs'][0]
+    p.neigh=lambda i:{ip:mac,p.macip:p.trusted}
+    base='http://192.0.2.5:5000'
+    url='https://192.0.2.5:5443'
+    opts=dict(base_url=base,environ_base={'REMOTE_ADDR':p.macip})
+    agent=dict(base_url=url,environ_base={'REMOTE_ADDR':ip})
+    def beat(v=None,**kwargs):
+        a=c.post('/agent',json=dict(macs=[mac],uptime=200,version=v,**kwargs),**agent)
+        assert a.status_code==200
+        return a.json
+    def publish():
+        a=c.post('/publish',headers={'X-Panel':'1','Origin':base},json={'version':r.version,'group':'students'},**opts)
+        assert a.status_code==200
+        return a.json['count']
+    assert c.post('/publish',json={},**agent).status_code==403
+    assert c.post('/publish',json={},**opts).status_code==403
+    assert c.get('/',**opts).status_code==200
+    assert not beat()
+    assert publish()==49
+    assert not beat('1.1.98')
+    assert publish()==1
+    assert publish()==0
+    importlib.reload(r)
+    resp=beat('1.1.98')
+    assert resp['action']=='update' and r.busy(d)
+    assert not beat('1.1.98')
+    assert c.get('/agent/package',**agent).status_code==403
+    token={'X-Update-ID':resp['id']}
+    package=c.get('/agent/package',headers=token,**agent)
+    assert hashlib.sha256(package.data).hexdigest()==r.release['sha256']
+    beat('1.1.98',ack=resp['id'],result='integrity')
+    assert '失败' in r.status(d) and not r.busy(d)
+    assert publish()==1
+    resp=beat('1.1.98')
+    assert c.get('/agent/package',headers=token,**agent).status_code==403
+    assert not beat(r.version)
+    assert r.status(d)=='已是最新' and not r.busy(d)
+    assert publish()==0
+    assert not beat('9.9.9')
+    assert publish()==0
+    assert len(c.get('/state',**opts).json['rows'])==50
+    print('PASS: authentication, legacy, offline queue, replay, download, failure, retry, versions')
+
+    teachers=c.get('/state?group=teachers',**opts).json['rows']
+    assert {x['name'] for x in teachers}=={'教师机','口语测试电脑-1','口语测试电脑-2'}
+    assert all(not r.record(x).get('target') for x in teachers)
+    assert c.get('/teachers',**opts).status_code==200
+    assert c.get('/teachers',**agent).location=='/login'
+    headers={'Origin':base,'X-Panel':'1'}
+    assert c.post('/publish',headers=headers,json={'group':'teachers','version':r.version},**opts).json['count']==3
+    assert c.post('/action',headers=headers,json={'group':'students','action':'wake','id':teachers[0]['id']},**opts).status_code==400
+    def batch(group):
+        return c.post('/action',headers=headers,json={'group':group,'action':'wake','id':'all'},**opts)
+    assert batch('all').status_code==400
+    assert batch(None).status_code==400
+    sent=[]
+    p.wake=lambda x:sent.append(x['name'])
+    d['beat']=-1000
+    assert batch('students').json['count']==50
+    assert not set(sent).intersection(x['name'] for x in teachers)
+    sent.clear()
+    assert batch('teachers').json['count']==3
+    assert set(sent)==set(x['name'] for x in teachers)
+    print('PASS: teacher login, counts, separate updates and wake, invalid and mixed scopes')

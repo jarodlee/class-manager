@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+: ${WOL_HOST:?Set WOL_HOST to the server IPv4 address}
+mkdir -p client
+export GOOS=windows CGO_ENABLED=0
+g=$(GOTOOLCHAIN=go1.20.14 go env GOROOT)
+for GOARCH in amd64 386; do
+ export GOARCH
+ suffix=''
+ if [ "$GOARCH" = 386 ]; then suffix=32; fi
+ go build -trimpath -ldflags="-s -w -H windowsgui -X main.serverAddr=$WOL_HOST" -o "client/ClassPower$suffix.exe" power.go update.go wallpaper.go desktop_windows.go
+ GOROOT="$g" GO111MODULE=off "$g/bin/go" build -trimpath -ldflags="-s -w -H windowsgui -X main.serverAddr=$WOL_HOST" -o "client/ClassPowerLegacy$suffix.exe" power.go update.go wallpaper.go desktop_windows.go
+done
