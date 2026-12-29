@@ -4,6 +4,7 @@ import json
 import re
 import secrets
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 from flask import abort, jsonify
 
 MINIMUM = (1, 4, 0)
@@ -14,6 +15,10 @@ RESULTS = {'ok':'已执行', 'missing':'未找到软件，请检查安装路径'
            'input':'窗口未接收按键', 'audio':'音量设置失败，请检查播放设备', 'launch':'启动失败'}
 BLOCKED = set('powershell pwsh cmd rundll32 regsvr32 mshta wscript cscript msiexec reg schtasks '
               'shutdown python pythonw node bash wsl conhost explorer'.split())
+
+
+def timestamp():
+    return datetime.now(timezone(timedelta(hours=8))).strftime('%Y-%m-%d %H:%M:%S')
 
 
 def valid_path(path):
@@ -42,6 +47,7 @@ class Software:
         self.batch_focus = {}
         self.queues = defaultdict(list)
         self.last = {}
+        self.observed = {}
         self.batches = {}
 
     def supported(self, d):
@@ -71,7 +77,7 @@ class Software:
 
     def finish(self, key, job, result):
         job['result'] = result
-        self.last[key] = job['label']+' · '+result
+        self.last[key] = (job['label']+' · '+result, timestamp())
 
     def expire(self, key):
         q = self.queues[key]
@@ -201,8 +207,13 @@ class Software:
                 connected = ready and self.awake(key)
                 status = ('桌面在线' if connected else '客户端离线' if not p.managed(d)
                           else '需更新至 1.4.0' if not self.supported(d) else '正在连接桌面' if ready else '忙碌')
+                # First observation of this state, not a claim about when the PC powered on.
+                if key not in self.observed or self.observed[key][0] != status:
+                    self.observed[key] = (status, timestamp())
+                note, note_at = self.last.get(key, ('', ''))
                 rows.append(dict(key=k,name=d['name'],group=p.membership(d),ready=ready,
-                                 connected=connected,status=status,note=self.last.get(key,'')))
+                                 connected=connected,status=status,statusAt=self.observed[key][1],
+                                 note=note,noteAt=note_at))
             batch = self.batches.get(actor,[])
             results = [j['result'] for j in batch]
             updates = None
@@ -260,7 +271,7 @@ class Software:
                        value=value,path=path,label=label,sent=False,result='',
                        expires=now+(2 if kind=='key' else 22))
             self.queues[key].append(job)
-            self.last[key] = label+' · 等待接收'
+            self.last[key] = (label+' · 等待接收', timestamp())
             batch.append(job)
             if target in devices:
                 self.focus[key] = now+6

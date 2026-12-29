@@ -70,7 +70,12 @@ with tempfile.TemporaryDirectory() as temp:
     assert grant(True)==200 and mpost('view').json['superadmin'] is True
     assert '超级管理员' in admin.get('/wechat',**opts).text
     assert not beat()
+    def first_pc(state):
+        return next(row for row in state['rows'] if row['name']=='A1')
     version=mpost(command='state').json['revision']
+    initial=first_pc(post().json)
+    assert re.fullmatch(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}',initial['statusAt'])
+    assert initial['noteAt']=='' and initial['status']=='正在连接桌面'
     assert beat()['action']=='desktop'
     assert poll(version='1.3.0').status_code==403 and poll(macs=[]).status_code==403
     assert poll().json['mac']==mac
@@ -78,7 +83,10 @@ with tempfile.TemporaryDirectory() as temp:
     p.rollout.record(old)['version']='1.3.0'
     teacher['beat']=p.now()
     p.rollout.record(teacher)['version']=p.rollout.version
-    state=post().json
+    with patch('software.timestamp',return_value='2030-01-02 03:04:05'):
+        state=post().json
+    assert first_pc(state)['statusAt']=='2030-01-02 03:04:05'
+    assert first_pc(state)['status']=='桌面在线'
     key=next(d['key'] for d in state['rows'] if d['name']=='A1')
     keys=sorted(d['key'] for d in state['rows'] if d['ready'])
     assert len(keys)==2 and key in keys
@@ -91,10 +99,19 @@ with tempfile.TemporaryDirectory() as temp:
     assert post('volume',target='custom',targets=[],value='50').status_code==400
     assert post('volume',target='teachers',targets=keys,value='50').status_code==409
     assert not sw.queues[pc['id']] and not sw.queues[teacher['id']]
-    assert post('volume',target=key,value='50').json['count']==1
+    with patch('software.timestamp',return_value='2030-01-02 03:04:06'):
+        assert post('volume',target=key,value='50').json['count']==1
+    waiting=first_pc(post().json)
+    assert '等待接收' in waiting['note'] and waiting['noteAt']=='2030-01-02 03:04:06'
     job=poll().json
     assert job['value']=='50'
-    poll(ack=job['id'],result='ok')
+    with patch('software.timestamp',return_value='2030-01-02 03:04:07'):
+        poll(ack=job['id'],result='ok')
+    for view in (post().json,mpost(command='state').json):
+        row=first_pc(view)
+        assert row['statusAt']==waiting['statusAt']=='2030-01-02 03:04:05'
+        assert '已执行' in row['note'] and row['noteAt']=='2030-01-02 03:04:07'
+    print('PASS: stable status and result timestamps on LAN and mobile')
     assert post('volume',target='students',targets=[key],value='mute').json['count']==1
     job=poll().json
     poll(ack=job['id'],result='ok')
@@ -142,7 +159,9 @@ with tempfile.TemporaryDirectory() as temp:
     assert post('launch',target='students',value=item['id'],revision=apps['revision'],targets=[key]).json['count']==1
     start=poll().json
     assert start['path']==path
-    poll(ack=start['id'],result='missing')
+    with patch('software.timestamp',return_value='2030-01-02 03:05:00'):
+        poll(ack=start['id'],result='missing')
+    assert first_pc(post().json)['noteAt']=='2030-01-02 03:05:00'
     assert '未找到软件' in post().json['failed'][0]
     assert post('configure',revision=apps['revision'],remove=True,app=item['id']).status_code==200
     assert len(Software(b).catalog)==3

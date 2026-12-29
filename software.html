@@ -29,7 +29,11 @@
 #soft .sstate:empty{display:none}#soft .sstate.bad{color:#9a361f;background:#fff1e9}
 #soft details{font-size:14px;margin:0 0 12px}#soft summary{cursor:pointer;font-weight:600;color:#205c9c}
 #soft .sprimary{background:#145ec0;color:white}#soft .sremove{color:#a72e25}
-#soft #slist{max-height:245px;overflow:auto}#soft #slist div{border-bottom:1px solid var(--edge);padding:8px 0;overflow-wrap:anywhere;font-size:13px}
+#soft #slist{max-height:245px;overflow:auto}#soft #slist>div{border-bottom:1px solid var(--edge);padding:8px 0;overflow-wrap:anywhere;font-size:13px}
+#soft #slist .srecord{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:2px 10px}
+#soft #slist .srecord+.srecord{margin-top:4px;color:#345572}
+#soft #slist time{font-variant-numeric:tabular-nums;font-size:12px;white-space:nowrap;color:#536c86}
+#soft .stimeHint{font-size:12px;color:#536c86;margin:8px 0 2px}
 #soft #snote{white-space:pre-line;max-height:180px;overflow:auto}
 @media(max-width:740px){ #soft .smain{display:block}#soft .scard{padding:14px}#soft .shero{gap:6px;padding:14px}#soft h2{font-size:18px}#soft .sapps{grid-template-columns:repeat(2,minmax(0,1fr))}#soft .sapps i{flex-basis:26px;line-height:27px}#soft .sapps button{font-size:14px;gap:5px;padding:8px 5px}}
 #soft #updateGroup{flex:1;min-width:120px;width:auto;margin:0;height:44px}
@@ -98,7 +102,7 @@
 <div class="srow"><button id="ssave" class="sprimary">保存路径</button><button id="sremove" class="sremove" hidden>移除</button></div>
 <p role="status" id="scatalogMsg"></p>
 </details>
-<details class="scard"><summary>客户端状态与执行结果</summary><div id="slist"></div></details>
+<details class="scard"><summary>客户端状态与执行结果</summary><p class="stimeHint">北京时间 · 状态首次检测时间和结果记录时间</p><div id="slist"></div></details>
 </div></div></div>
 <script data-cfasync="false" {% if handheld %}nonce="{{nonce}}"{% endif %}>
 (()=>{
@@ -253,7 +257,17 @@ function display(){
  root.querySelectorAll('[data-key]').forEach(b=>b.disabled=!n||busy);
  const results=get('slist');results.replaceChildren();
  for(const r of rows){
-  const item=document.createElement('div');item.textContent=[r.name,r.status,r.note].filter(Boolean).join(' · ');results.append(item)
+  const item=document.createElement('div');
+  for(const [text,at] of [[r.name+' · '+r.status,r.statusAt],[r.note,r.noteAt]]){
+   if(!text)continue;
+   const line=document.createElement('div');line.className='srecord';line.textContent=text;
+   if(at){
+    const time=document.createElement('time');time.dateTime=at.replace(' ','T')+'+08:00';
+    time.textContent=at;line.append(time)
+   }
+   item.append(line)
+  }
+  results.append(item)
  }
  if(!warning)set('sresult',state.total?'上次操作 · 成功 '+state.done+' / '+state.total+'，等待 '+state.pending+'，失败 '+state.failed.length:'');
  if(!warning)say(state.failed.length?state.failed.join('\n'):total?'':'暂无可控制的桌面。请检查客户端版本和在线状态。',state.failed.length>0);
