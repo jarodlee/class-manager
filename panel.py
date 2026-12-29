@@ -73,6 +73,9 @@ def add_device(key,entry):
                       seen=-1000,beat=-1000,ip='',note='',job=None,uptime=0)
 
 for key,entry in list(newcomers.items()):
+    # Older routed installations defaulted to ungrouped. Preserve explicit moves.
+    if entry.get('routed') and entry['group']=='ungrouped' and not entry.get('manual_group'):
+        entry['group']='teachers'
     if not entry.get('routed') and entry['mac'] in owners:del newcomers[key]
     else:add_device(key,entry)
 
@@ -107,7 +110,7 @@ def routed_device(key,ip,macs=None,version=None):
                   and not int(m[:2],16)&1 and m!='00:00:00:00:00:00' and m not in routers.values()),None)
         if not mac or len(newcomers)>=1000:
             abort(403)
-        entry=dict(routed=True,mac=mac,ip=ip,group='ungrouped',name='路由电脑 · '+key[-8:].upper())
+        entry=dict(routed=True,mac=mac,ip=ip,group='teachers',name='路由电脑 · '+key[-8:].upper())
         newcomers[key]=entry
         try:
             save_enrollment()
@@ -252,6 +255,12 @@ def membership(d):
     if d['id'] in profiles:return profiles[d['id']]['group']
     return 'teachers' if d['name']=='教师机' or d['name'].startswith('口语测试电脑') else 'students'
 
+def teacher_networks():
+    # Use persisted gateway addresses even while the clients are offline.
+    addresses=set(routers)
+    addresses.update(e['ip'] for e in newcomers.values() if e.get('routed') and e['group']=='teachers')
+    return sorted(addresses,key=lambda ip:tuple(map(int,ip.split('.'))))
+
 def group_devices(group):
     if group not in ('students','teachers','ungrouped'):abort(400)
     with lock:return {k:d for k,d in devices.items() if membership(d)==group}
@@ -273,6 +282,8 @@ def edit_enrollment():
         if key in newcomers:
             prior=newcomers[key]
             newcomers[key]=dict(prior,group=data['group'],name=name)
+            if prior.get('routed') and prior['group']!=data['group']:
+                newcomers[key]['manual_group']=True
             try:save_enrollment()
             except OSError:
                 newcomers[key]=prior
@@ -308,10 +319,12 @@ def state():
     last_view=now()
     with lock:
         rows=[]
-        for d in group_devices(request.args.get('group','students')).values():
+        group=request.args.get('group','students')
+        for d in group_devices(group).values():
             refresh(d)
             rows.append(dict(routed=d.get('routed',False),enrolled=d['id'] in newcomers,last_ip=newcomers.get(d['id'],{}).get('ip',''),id=d['id'],name=d['name'],macs=d['macs'],ip=d['ip'] if online(d) else '',disabled=d['disabled'],online=online(d),managed=managed(d),note=d['note'],busy=bool(d['job']) or rollout.busy(d),version=rollout.record(d).get('version',''),update=rollout.status(d),wall=walls.report(d)))
-        return jsonify(rows=rows,release=rollout.version,checked=last_check if now()-checked_at<25 else "")
+        return jsonify(rows=rows,teacherRouters=teacher_networks() if group=='teachers' else [],
+                       release=rollout.version,checked=last_check if now()-checked_at<25 else "")
 
 def wake(d):
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:

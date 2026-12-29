@@ -154,11 +154,16 @@ class Mobile:
         op = data.get('op')
         if op == 'view':
             items = []
+            # Authorized teacher views get only the router number, never its IP or MAC.
+            teacher_view = unrestricted or scope=='teachers'
+            numbers = [ip.rsplit('.',1)[1] for ip in p.teacher_networks()] if teacher_view else None
             for key, d in devices.items():
                 p.refresh(d)
                 item = dict(key=key, name=d['name'])
                 if d.get('routed'):
                     item['routed']=True
+                    if teacher_view and p.membership(d)=='teachers':
+                        item['routerNumber']=p.newcomers[d['id']]['ip'].rsplit('.',1)[1]
                 if unrestricted:
                     item['group'] = p.membership(d)
                 if 'status' in rights:
@@ -167,7 +172,7 @@ class Mobile:
                 items.append(item)
             return jsonify(state='ready', name=row['name'], scope=b.scope_name(scope), superadmin=admin,
                            groups=self.groups if unrestricted else None,
-                           grouped=grouped, rights=rights, rows=items, fresh=p.now()-p.checked_at < 25)
+                           teacherRouters=numbers, grouped=grouped, rights=rights, rows=items, fresh=p.now()-p.checked_at < 25)
         if op == 'cancel':
             b.pending.pop(uid, None)
             return jsonify(ok=True)

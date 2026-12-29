@@ -110,6 +110,18 @@ with tempfile.TemporaryDirectory() as temp:
     assert call('confirm',ticket=ticket).status_code==409
     assert all('group' not in d for d in call('view').json['rows'])
     assert call('prepare',key='teachers',action='wake').status_code==403
+    router=p.host.rsplit('.',1)[0]+'.203'
+    p.routers[router]='02:00:00:00:02:03'
+    entry=dict(routed=True,mac='02:00:00:00:03:73',ip=router,group='teachers',name='路由测试电脑')
+    p.newcomers['r-test']=entry
+    p.add_device('r-test',entry)
+    for scope in ('teachers','all'):
+        assert grant(scope=scope,rights=['status'])==200
+        res=call('view')
+        assert res.json['teacherRouters']==['203'] and router not in res.text and entry['mac'] not in res.text
+        assert next(r for r in res.json['rows'] if r['name']==entry['name'])['routerNumber']=='203'
+    assert grant(scope='students',rights=['status'])==200
+    assert call('view').json['teacherRouters'] is None and entry['name'] not in call('view').text
     assert grant(scope=a['id'],rights=['restart'])==200
     assert call('prepare',key='all',action='restart').status_code==403
     ticket = call('prepare',key=key,action='restart').json['ticket']

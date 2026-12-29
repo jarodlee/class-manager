@@ -22,6 +22,8 @@ header{gap:4px}header h1{font-size:clamp(16px,4.55vw,24px);letter-spacing:0;line
 #refresh{flex:none;padding:4px;min-width:40px}
 .copyright{width:min(92%,660px)}
 @media(max-width:365px){.title{gap:5px}.school{width:33px;height:33px}header h1{font-size:14.5px}}
+.networkTitle{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:17px;margin:18px 0 10px;color:#18385c}
+.networkTitle small{font-weight:500}.networkEmpty{padding:14px;border:1px dashed #c0d0e2;border-radius:12px;background:white;font-size:14px}
 </style></head>
 <body><main>
 <header><div class="title">{% if brand.logo %}<img class="school" src="{{brand.logo}}" alt="{{brand.owner}}校徽">{% endif %}<h1>{{brand.title}}</h1></div><button class="text" id="refresh">刷新</button></header>
@@ -79,11 +81,25 @@ function draw(){
   $('scope').textContent=title;
   $('stats').textContent=(status?'在线 '+rows.filter(d=>d.online).length+' / ':'共 ')+rows.length+' 台\n'+model.rights.map(k=>words[k]||'查询').join('、');
   $('batchTitle').textContent=title+' · 批量操作';
+  $('batch').querySelector('small').textContent=(group==='teachers'||(!model.groups&&model.teacherRouters))?'覆盖直连及所有路由器分区，搜索不会缩小范围。':'搜索不会缩小批量操作范围。';
   actions($('groupActions'),group);
   $('batch').hidden=!model.grouped||!rows.length||$('groupActions').hidden;
   const query=$('filter').value.trim().toLowerCase();
-  for(const d of rows){
-    if(!d.name.toLowerCase().includes(query))continue;
+  const byRouter=model.teacherRouters&&(group==='teachers'||!model.groups);
+  const sections=byRouter?['',...model.teacherRouters]:[null];
+  $('filter').placeholder=byRouter?'搜索电脑名称或路由器编号':'搜索电脑名称';
+  for(const number of sections){
+   const label=number?'路由器 · '+number:'直连电脑';
+   const visible=rows.filter(d=>(!byRouter||(d.routerNumber||'')===number)&&
+     (d.name.toLowerCase().includes(query)||(byRouter&&label.includes(query))));
+   if(byRouter){
+    if(query&&!visible.length)continue;
+    const heading=node('h2',label,'networkTitle');
+    heading.append(node('small',(query?'匹配 ':'共 ')+visible.length+' 台'+(status?' · 在线 '+visible.filter(d=>d.online).length+' 台':'')));
+    container.append(heading);
+    if(!visible.length)container.append(node('p',number?'暂无电脑。客户端接入后自动显示在这里。':'暂无直连电脑。','networkEmpty'))
+   }
+   for(const d of visible){
     const el=node('article',''),line=node('div','','line');line.append(node('h2',d.name));el.append(line);
     if(d.routed)el.append(node('small','路由接入 · 不支持远程开机','hint'));
     if(model.groups && group==='all')el.append(node('small',model.groups[d.group],'hint'));
@@ -92,6 +108,7 @@ function draw(){
       if(d.note)el.append(node('small',d.note,'hint'));
     }
     const ops=node('div','','buttons');actions(ops,d.key,d);el.append(ops);container.append(el)
+   }
   }
   if(!container.childElementCount)container.append(node('p',query?'没有匹配的电脑':'范围内暂无可用电脑'))
 }
@@ -113,7 +130,7 @@ function render(m){
       button.onclick=()=>{if(!locked){group=id;$('filter').value='';render(model)}};
       nav.append(button)
     }
-    $('filter').hidden=m.rows.length<5;$('clock').textContent=status&&!m.fresh?'正在更新网络状态…':'更新于 '+new Date().toLocaleTimeString()
+    $('filter').hidden=m.rows.length<5&&!m.teacherRouters?.length;$('clock').textContent=status&&!m.fresh?'正在更新网络状态…':'更新于 '+new Date().toLocaleTimeString()
   }else{$('filter').value='';$('stats').textContent=''}
   draw()
 }

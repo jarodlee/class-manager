@@ -71,6 +71,9 @@ body{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
 .login .school{width:44px;height:44px}
 main{margin-bottom:30px}
 @media(max-width:540px){.brand{gap:7px}.brand h1{font-size:clamp(16px,5.2vw,22px)}.login{padding:18px}.login h1{font-size:clamp(15px,4.55vw,21px)}.login .school{width:36px;height:36px}header>.line{width:100%;justify-content:space-between}}
+.netTitle{grid-column:1/-1;display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap;padding:10px 0 8px;border-bottom:1px solid #cedbe8;margin:8px 0 0;font-size:17px;color:#18385c}
+.netTitle[hidden]{display:none}.netTitle small{font-weight:500;color:#365b81}
+.netEmpty{grid-column:1/-1;color:#526984;padding:16px;border-radius:12px;border:1px dashed #c2d2e4;background:#fff}
 </style></head><body>
 {% if login %}
 <form class="login" action="/login" method="post"><div class="brand">{% if brand.logo %}<img class="school" src="{{brand.logo}}" alt="{{brand.owner}}校徽">{% endif %}<h1>{{brand.title}}</h1></div><p class="muted">请输入管理密码以查看机位和操作电源。</p>
@@ -176,7 +179,7 @@ $('files').onchange=async()=>{
 <div class="controls"><input type="search" placeholder="查找机位、IP 或网卡地址" aria-label="查找机位" id="q"><select id="filter" aria-label="状态"><option value="all">全部机位</option><option value="live">在线</option><option value="off">未响应</option><option value="ready">已接入</option><option value="upgrade">待更新</option><option value="missing">疑似未安装</option><option value="current">已是最新</option><option value="updating">更新中</option><option value="busy">操作中</option><option value="disabled">已停用</option></select><small id="clock">正在检测…</small></div>
 <p role="alert" id="warning"></p><section id="grid"></section><p id="empty" hidden>没有符合条件的机位</p>
 <footer class="batch" aria-label="本组批量操作">
-<div><strong>{{label}} · 批量操作</strong><small id="batchCount">正在检查可操作的电脑…</small><small>包括筛选隐藏的电脑，跳过离线、未接入和忙碌的机位。</small></div>
+<div><strong>{{label}} · 批量操作</strong><small id="batchCount">正在检查可操作的电脑…</small><small>{% if group=='teachers' %}覆盖直连和所有路由器分区，{% endif %}包括筛选隐藏的电脑，跳过离线、未接入和忙碌的机位。</small></div>
 <div class="actions"><button disabled id="shutdownAll">全部关机</button><button disabled id="restartAll">全部重启</button></div>
 </footer></main>
 <dialog id="confirm"><h2 id="title"></h2><p id="message"></p><div class="actions"><button id="cancel" autofocus>取消</button><button class="primary" id="ok">确认</button></div></dialog><div id="toast" role="status" hidden></div>
@@ -221,6 +224,36 @@ function clientLabel(d){
  if(kind==='upgrade')return prefix+'待更新'+(d.update==='可更新'?'':' · '+d.update);
  return prefix+d.update
 }
+let teacherRouters=[],layoutStamp='';
+function teacherLayout(){
+ const grid=$('grid'),query=$('q').value.trim(),filtering=query||$('filter').value!=='all';
+ const networks=['',...teacherRouters];
+ const stamp=JSON.stringify([networks,data.map(d=>[d.id,d.routed,d.last_ip])]);
+ if(stamp!==layoutStamp){
+  layoutStamp=stamp;
+  grid.querySelectorAll('.netTitle,.netEmpty').forEach(el=>el.remove());
+  for(const ip of networks){
+   const head=document.createElement('h2');
+   head.className='netTitle';head.dataset.gateway=ip;
+   head.textContent=ip?'路由器 · '+ip:'直连电脑';
+   head.append(document.createElement('small'));grid.append(head);
+   const members=data.filter(d=>(d.routed?d.last_ip:'')===ip);
+   if(!members.length){
+    const hint=document.createElement('p');hint.className='netEmpty';
+    hint.textContent=ip?'暂无电脑。安装 1.4.1 或更高版本的客户端，接入后自动显示在这里。':'暂无直连电脑。';
+    grid.append(hint)
+   }
+   for(const d of members)grid.append($(d.id))
+  }
+ }
+ for(const head of grid.querySelectorAll('.netTitle')){
+  const ip=head.dataset.gateway;
+  const rows=data.filter(d=>(d.routed?d.last_ip:'')===ip&&!$(d.id).hidden);
+  head.hidden=!!filtering&&!rows.length;
+  if(head.nextElementSibling?.classList.contains('netEmpty'))head.nextElementSibling.hidden=head.hidden;
+  head.lastElementChild.textContent=(filtering?'匹配 ':'共 ')+rows.length+' 台'+(healthy?' · 在线 '+rows.filter(d=>d.online&&!d.disabled).length+' 台':'')
+ }
+}
 function draw(){
  const active=data.filter(d=>!d.disabled),off=active.filter(d=>!d.online);
  $('total').textContent=active.length;$('off').textContent=healthy?off.length:'—';$('on').textContent=healthy?active.length-off.length:'—';$('ready').textContent=active.filter(d=>d.managed).length;
@@ -234,7 +267,7 @@ function draw(){
  wallTargets();
  const assigned=active.filter(d=>d.wall);
  $('wallsummary').textContent=assigned.length?'已应用 '+assigned.filter(d=>d.wall.status==='已应用').length+' / '+assigned.length:'按编号选择';
- for(const el of Array.from($('grid').children))if(!data.some(d=>d.id===el.id))el.remove();
+ for(const el of $('grid').querySelectorAll('article'))if(!data.some(d=>d.id===el.id))el.remove();
  let shown=0;
  for(const d of data){
  let el=$(d.id);
@@ -243,7 +276,7 @@ function draw(){
  {const b=document.createElement('button');b.className='edit';b.textContent='改名与分组';b.onclick=()=>editDevice(d.id);el.append(b)}
  $('grid').append(el)}
  let f=$('filter').value;
- el.hidden=!([d.name,d.ip,d.last_ip,...d.macs].join(' ').toLowerCase().includes($('q').value.trim().toLowerCase())&&({all:true,live:!d.disabled&&d.online,off:!d.disabled&&!d.online,ready:d.managed,[clientState(d)]:!d.disabled,busy:d.busy,disabled:d.disabled})[f]);
+ el.hidden=!([d.name,d.ip,d.last_ip,wallGroup==='teachers'?(d.routed?'路由器':'直连电脑'):'',...d.macs].join(' ').toLowerCase().includes($('q').value.trim().toLowerCase())&&({all:true,live:!d.disabled&&d.online,off:!d.disabled&&!d.online,ready:d.managed,[clientState(d)]:!d.disabled,busy:d.busy,disabled:d.disabled})[f]);
  if(el.hidden)continue;shown++;
  el.querySelector('strong').textContent=d.name;
  let tag=el.querySelector('span');tag.className='tag '+(d.disabled?'':d.busy?'busy':d.online?'live':'');tag.textContent=d.disabled?'已停用':d.busy?'操作中':d.managed?'已接入':d.online?'网络在线':healthy?'未响应':'待检测';
@@ -252,7 +285,8 @@ function draw(){
  el.querySelector('.wallline').textContent=d.wall?'壁纸 #'+d.wall.number+' · '+d.wall.status+' · '+d.wall.name:'';
  el.querySelectorAll('.actions button').forEach((b,i)=>{b.disabled=!healthy||pending||d.disabled||d.busy||(i===0?d.online||d.routed:!d.managed);b.title=i&&!d.managed?'需接入 Windows 客户端':''})
  }
- $('empty').textContent=wallGroup==='ungrouped'&&!data.length?'暂无未分组电脑。':'没有符合条件的机位';$('empty').hidden=shown>0
+ if(wallGroup==='teachers')teacherLayout();
+ $('empty').textContent=wallGroup==='ungrouped'&&!data.length?'暂无未分组电脑。':'没有符合条件的机位';$('empty').hidden=shown>0||!!$('grid').querySelector('.netTitle:not([hidden])')
 }
 $('filter').onchange=draw;$('q').oninput=draw;
 let images=[],chosen='',wallAction,wallBusy=false;
@@ -320,7 +354,7 @@ $('wallok').onclick=async()=>{
  }catch{info('结果未知，请刷新核对')}
 };
 let rev=0;
-async function update(){const n=++rev;try{const r=await fetch('/state?group={{group}}',{signal:AbortSignal.timeout(7000)});if(r.status===401||r.status===403){location.reload();return}const s=await r.json();if(n!==rev)return;release=s.release;data=s.rows;healthy=!!s.checked;$('clock').textContent=healthy?'自动检测 · '+s.checked:'首次检测中…';$('warning').textContent=''}catch{healthy=false;$('warning').textContent='连接中断，显示上次结果，正在重连…'}draw()}
+async function update(){const n=++rev;try{const r=await fetch('/state?group={{group}}',{signal:AbortSignal.timeout(7000)});if(r.status===401||r.status===403){location.reload();return}const s=await r.json();if(n!==rev)return;release=s.release;teacherRouters=s.teacherRouters||[];data=s.rows;healthy=!!s.checked;$('clock').textContent=healthy?'自动检测 · '+s.checked:'首次检测中…';$('warning').textContent=''}catch{healthy=false;$('warning').textContent='连接中断，显示上次结果，正在重连…'}draw()}
 update();setInterval(()=>{if(!document.hidden)update()},4000);document.onvisibilitychange=()=>{if(!document.hidden)update()};
 </script>{% endif %}{% endif %}<footer class="copyright"><span>© {{copyright_year()}} {{brand.owner}} 版权所有</span>{% if brand.email %}<span>联系邮箱 <a href="mailto:{{brand.email}}">{{brand.email}}</a></span>{% endif %}</footer>
 </body></html>

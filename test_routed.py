@@ -49,18 +49,36 @@ with tempfile.TemporaryDirectory() as tmp:
     originals=dict(p.owners)
     assert beat(0).status_code==beat(1).status_code==200
     assert len(p.newcomers)==2 and originals==p.owners
-    a,b=p.group_devices('ungrouped').values()
+    assert not p.group_devices('ungrouped')
+    a,b=[d for d in p.group_devices('teachers').values() if d.get('routed')]
+    assert c.get('/state?group=students',**opts).json['teacherRouters']==[]
+    assert c.get('/state?group=teachers',**opts).json['teacherRouters']==[ip]
     assert a['id']!=b['id'] and a['ip']==b['ip']==ip and a['routed']
     assert beat(0,macs=[macs[1]]).status_code==403
     assert request('/agent/desktop',tokens[0],dict(macs=[macs[0]],status='check')).status_code==403
     assert poll(0,'check').status_code==204
     assert not any(secret in p.enrollment.read_text() for secret in tokens+desktop)
-    assert c.post('/enrollment',json=dict(id=a['id'],name='办公室测试',group='teachers',**{'from':'ungrouped'}),**opts).status_code==200
+    # An existing unassigned NAT installation migrates without losing its identity.
+    p.newcomers[a['id']].update(group='ungrouped',name='办公室测试')
+    p.save_enrollment()
+    start()
+    assert p.devices[a['id']]['name']=='办公室测试' and a['id'] in p.group_devices('teachers')
+    assert c.post('/enrollment',json=dict(id=b['id'],name='手动调组',group='ungrouped',**{'from':'teachers'}),**opts).status_code==200
     start()
     a,b=p.devices[a['id']],p.devices[b['id']]
+    assert p.membership(b)=='ungrouped'
+    assert c.post('/enrollment',json=dict(id=b['id'],name='手动调组',group='teachers',**{'from':'ungrouped'}),**opts).status_code==200
+    p.routers[prefix+'.9']='02:00:00:00:02:09'
+    p.neigh=lambda i:{ip:gateway,p.macip:p.trusted,prefix+'.9':p.routers[prefix+'.9']}
+    another=dict(base_url=base,environ_base={'REMOTE_ADDR':prefix+'.9'})
+    assert c.post('/agent',headers={'X-ClassPower-Identity':tokens[2]},
+                  json=dict(macs=[macs[1]],version=p.rollout.version,uptime=45),**another).status_code==200
+    report=c.get('/state?group=teachers',**opts).json
+    assert report['teacherRouters']==[prefix+'.9',ip]
+    assert sorted(d['last_ip'] for d in report['rows'] if d['routed'])==sorted([ip,ip,prefix+'.9'])
     assert not p.online(a) and not p.power_targets('wake',[a,b])
     assert a['name']=='办公室测试' and p.membership(a)=='teachers'
-    assert beat(0).status_code==beat(1).status_code==200 and len(p.newcomers)==2
+    assert beat(0).status_code==beat(1).status_code==200 and len(p.newcomers)==3
     for action in ('restart','shutdown'):
         res=c.post('/action',json=dict(id=a['id'],action=action,group='teachers'),**opts)
         assert res.json['count']==1 and beat(1).json=={}
@@ -88,4 +106,4 @@ with tempfile.TemporaryDirectory() as tmp:
     assert r.publish({a['id']:a})==1
     ticket=beat(0,version='1.4.0').json['id']
     assert package(1,ticket).status_code==403 and package(0,ticket).status_code==200
-    print('PASS: NAT registration, isolation, credentials, persistence, desktop, power, wallpaper and package')
+    print('PASS: NAT teacher sections, migration, manual moves, isolation, credentials, persistence, desktop, power, wallpaper and package')
