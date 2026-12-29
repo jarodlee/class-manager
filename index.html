@@ -227,7 +227,7 @@ function draw(){
  const nPower=availablePower().length;
  $('batchCount').textContent=healthy?'可操作 '+nPower+' 台，共 '+active.length+' 台':'等待检测结果';
  $('shutdownAll').disabled=$('restartAll').disabled=pending||!healthy||!nPower;
- $('all').disabled=pending||!healthy||!off.some(d=>!d.busy);
+ $('all').disabled=pending||!healthy||!off.some(d=>!d.busy&&!d.routed);
  $('release').textContent='Windows 客户端 · '+(release||'—');
  const tally=kind=>active.filter(d=>clientState(d)===kind).length;
  $('rollup').textContent='已是最新 '+tally('current')+'　待更新 '+tally('upgrade')+'　疑似未安装 '+tally('missing')+'　更新中 '+tally('updating');
@@ -247,10 +247,10 @@ function draw(){
  if(el.hidden)continue;shown++;
  el.querySelector('strong').textContent=d.name;
  let tag=el.querySelector('span');tag.className='tag '+(d.disabled?'':d.busy?'busy':d.online?'live':'');tag.textContent=d.disabled?'已停用':d.busy?'操作中':d.managed?'已接入':d.online?'网络在线':healthy?'未响应':'待检测';
- el.querySelector('small').textContent=d.macs.join(' / ').toUpperCase()+' · '+clientLabel(d);
- el.querySelector('p').textContent=d.note||(d.ip?d.ip+' · '+(d.managed?'系统已响应':'网络已响应'):'')||(d.disabled?'已排除':d.last_ip?'最近地址 '+d.last_ip:'等待网络响应');
+ el.querySelector('small').textContent=(d.routed?'路由接入 · 不支持远程开机 · ':'')+d.macs.join(' / ').toUpperCase()+' · '+clientLabel(d);
+ el.querySelector('p').textContent=d.note||(d.routed?'路由器 '+d.last_ip:'')||(d.ip?d.ip+' · '+(d.managed?'系统已响应':'网络已响应'):'')||(d.disabled?'已排除':d.last_ip?'最近地址 '+d.last_ip:'等待网络响应');
  el.querySelector('.wallline').textContent=d.wall?'壁纸 #'+d.wall.number+' · '+d.wall.status+' · '+d.wall.name:'';
- el.querySelectorAll('.actions button').forEach((b,i)=>{b.disabled=!healthy||pending||d.disabled||d.busy||(i===0?d.online:!d.managed);b.title=i&&!d.managed?'需接入 Windows 客户端':''})
+ el.querySelectorAll('.actions button').forEach((b,i)=>{b.disabled=!healthy||pending||d.disabled||d.busy||(i===0?d.online||d.routed:!d.managed);b.title=i&&!d.managed?'需接入 Windows 客户端':''})
  }
  $('empty').textContent=wallGroup==='ungrouped'&&!data.length?'暂无未分组电脑。':'没有符合条件的机位';$('empty').hidden=shown>0
 }

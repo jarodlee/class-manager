@@ -65,6 +65,7 @@ function actions(wrap,key,d){
     if(!model.rights.includes(action))continue;
     const button=node('button',(d?'':'全部')+title,action==='shutdown'?'red':action==='wake'?'wake':'');
     if(d&&model.rights.includes('status'))button.disabled=d.busy||(action==='wake'?d.online:!d.managed);
+    if(action==='wake'&&(d?.routed||(!d&&model.rows.filter(r=>key==='all'||r.group===key).every(r=>r.routed))))button.disabled=true;
     button.onclick=()=>prepare(action,key);wrap.append(button)
   }
   wrap.hidden=!wrap.childElementCount
@@ -84,6 +85,7 @@ function draw(){
   for(const d of rows){
     if(!d.name.toLowerCase().includes(query))continue;
     const el=node('article',''),line=node('div','','line');line.append(node('h2',d.name));el.append(line);
+    if(d.routed)el.append(node('small','路由接入 · 不支持远程开机','hint'));
     if(model.groups && group==='all')el.append(node('small',model.groups[d.group],'hint'));
     if(model.rights.includes('status')){
       line.append(node('span',d.busy?'处理中':d.managed?'客户端在线':d.online?'网络在线':model.fresh?'未在线':'检测中','tag '+(d.busy?'busy':d.online?'on':'')));

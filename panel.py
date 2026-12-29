@@ -61,15 +61,19 @@ def save_enrollment():
     tmp.write_text(json.dumps(newcomers,ensure_ascii=False))
     tmp.replace(enrollment)
 
+router_file=Path(os.environ.get('WOL_CONFIG','/etc/wolpanel'))/'routers.json'
+routers=json.loads(router_file.read_text()) if router_file.exists() else {}
+
 def add_device(key,entry):
     mac=entry['mac']
-    owners[mac]=key
-    hints[key]=entry['ip']
-    devices[key]=dict(id=key,name=entry['name'],macs=[mac],disabled=False,
+    if not entry.get('routed'):
+        owners[mac]=key
+        hints[key]=entry['ip']
+    devices[key]=dict(id=key,name=entry['name'],macs=[mac],disabled=False,routed=bool(entry.get('routed')),
                       seen=-1000,beat=-1000,ip='',note='',job=None,uptime=0)
 
 for key,entry in list(newcomers.items()):
-    if entry['mac'] in owners:del newcomers[key]
+    if not entry.get('routed') and entry['mac'] in owners:del newcomers[key]
     else:add_device(key,entry)
 
 def enroll(ip,mac,v):
@@ -80,6 +84,44 @@ def enroll(ip,mac,v):
     newcomers[key]=entry
     save_enrollment()
     add_device(key,entry)
+
+def routed_key(ip, observed, desktop=False):
+    # Never trust a forwarded address, a WAN address alone or a self-reported LAN MAC.
+    if ip not in routers and observed not in routers.values():
+        return None
+    if not observed or routers.get(ip)!=observed:
+        abort(403)
+    proof=request.headers.get('X-ClassPower-Identity','')
+    if not re.fullmatch('[0-9a-f]{64}',proof):
+        abort(403)
+    if not desktop:
+        proof=hashlib.sha256(('desktop:'+proof).encode()).hexdigest()
+    return 'r-'+hashlib.sha256(('id:'+proof).encode()).hexdigest()[:32]
+
+def routed_device(key,ip,macs=None,version=None):
+    # Called under lock. Only a heartbeat may register a fresh installation.
+    if key not in newcomers:
+        if rollout.number(version)<(1,4,1) or not isinstance(macs,list):
+            abort(403)
+        mac=next((m for m in macs if isinstance(m,str) and re.fullmatch('([0-9a-f]{2}:){5}[0-9a-f]{2}',m)
+                  and not int(m[:2],16)&1 and m!='00:00:00:00:00:00' and m not in routers.values()),None)
+        if not mac or len(newcomers)>=1000:
+            abort(403)
+        entry=dict(routed=True,mac=mac,ip=ip,group='ungrouped',name='路由电脑 · '+key[-8:].upper())
+        newcomers[key]=entry
+        try:
+            save_enrollment()
+        except OSError:
+            del newcomers[key]
+            raise
+        add_device(key,entry)
+    d=devices[key]
+    entry=newcomers[key]
+    if not d.get('routed') or entry['ip']!=ip or d['disabled']:
+        abort(403)
+    if macs is not None and entry['mac'] not in macs:
+        abort(403)
+    return d,entry['mac']
 
 def neigh(ip=None):
     args=['/usr/sbin/ip','-4','neigh','show']+([ip] if ip else [])+['dev',os.environ.get('WOL_INTERFACE','eth0')]
@@ -268,7 +310,7 @@ def state():
         rows=[]
         for d in group_devices(request.args.get('group','students')).values():
             refresh(d)
-            rows.append(dict(enrolled=d['id'] in newcomers,last_ip=newcomers.get(d['id'],{}).get('ip',''),id=d['id'],name=d['name'],macs=d['macs'],ip=d['ip'] if online(d) else '',disabled=d['disabled'],online=online(d),managed=managed(d),note=d['note'],busy=bool(d['job']) or rollout.busy(d),version=rollout.record(d).get('version',''),update=rollout.status(d),wall=walls.report(d)))
+            rows.append(dict(routed=d.get('routed',False),enrolled=d['id'] in newcomers,last_ip=newcomers.get(d['id'],{}).get('ip',''),id=d['id'],name=d['name'],macs=d['macs'],ip=d['ip'] if online(d) else '',disabled=d['disabled'],online=online(d),managed=managed(d),note=d['note'],busy=bool(d['job']) or rollout.busy(d),version=rollout.record(d).get('version',''),update=rollout.status(d),wall=walls.report(d)))
         return jsonify(rows=rows,release=rollout.version,checked=last_check if now()-checked_at<25 else "")
 
 def wake(d):
@@ -283,7 +325,7 @@ def power_targets(a, rows):
         refresh(d)
         if d['disabled'] or d['job'] or rollout.busy(d):continue
         if a=='wake':
-            if online(d):continue
+            if d.get('routed') or online(d):continue
         elif not managed(d):continue
         eligible.append(d)
     return eligible
@@ -319,9 +361,13 @@ def action():
 def package():
     ip=request.remote_addr
     mac=neigh(ip).get(ip)
-    if mac not in owners:abort(403)
+    key=routed_key(ip,mac)
     with lock:
-        d=devices[owners[mac]]
+        if key:
+            d,mac=routed_device(key,ip)
+        else:
+            if mac not in owners:abort(403)
+            d=devices[owners[mac]]
         if d['disabled'] or not rollout.authorize(d,ip,mac,request.headers.get('X-Update-ID','')):abort(403)
     return send_file('ClassPowerSetup.exe',as_attachment=True,mimetype='application/octet-stream')
 
@@ -347,10 +393,14 @@ def desktop():
     ip=request.remote_addr
     mac=neigh(ip).get(ip)
     data=request.get_json()
-    if mac not in owners or mac not in data.get('macs',[]):abort(403)
-    d=devices[owners[mac]]
-    if d['disabled']:abort(403)
-    if not isinstance(data.get('macs'),list):abort(403)
+    if not isinstance(data,dict) or not isinstance(data.get('macs'),list):abort(403)
+    key=routed_key(ip,mac,desktop=True)
+    if key:
+        with lock:d,mac=routed_device(key,ip,data['macs'])
+    else:
+        if mac not in owners or mac not in data['macs']:abort(403)
+        d=devices[owners[mac]]
+        if d['disabled']:abort(403)
     if data.get('status')=='controls':
         with lock:return wechat.software.poll(d,data,mac)
     return walls.desktop(d,data)
@@ -360,12 +410,17 @@ def agent():
     data=request.get_json()
     ip=request.remote_addr
     mac=neigh(ip).get(ip)
-    if not mac or not isinstance(data.get('macs'),list) or mac not in data['macs']:abort(403)
+    if not mac or not isinstance(data,dict) or not isinstance(data.get('macs'),list):abort(403)
+    key=routed_key(ip,mac)
+    if not key and mac not in data['macs']:abort(403)
     up=data.get('uptime')
     if type(up)!=int or up<0:abort(400)
     with lock:
-        if mac not in owners:enroll(ip,mac,data.get('version'))
-        d=devices[owners[mac]]
+        if key:
+            d,mac=routed_device(key,ip,data['macs'],data.get('version'))
+        else:
+            if mac not in owners:enroll(ip,mac,data.get('version'))
+            d=devices[owners[mac]]
         entry=newcomers.get(d['id'])
         if entry and entry['ip']!=ip:
             entry['ip']=ip

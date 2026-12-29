@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory() as temp:
     def mpost(op='software',**data):
         return phone.post('/control',json=dict(op=op,**data),**mobile)
     def beat():
-        return admin.post('/agent',json=dict(macs=[mac],uptime=30,version='1.4.0'),**agent).json
+        return admin.post('/agent',json=dict(macs=[mac],uptime=30,version=p.rollout.version),**agent).json
     def poll(**kw):
         data=dict(macs=[mac],version='1.4.0',status='controls')
         return admin.post('/agent/desktop',json={**data,**kw},**agent)
@@ -77,7 +77,7 @@ with tempfile.TemporaryDirectory() as temp:
     old['beat']=p.now()
     p.rollout.record(old)['version']='1.3.0'
     teacher['beat']=p.now()
-    p.rollout.record(teacher)['version']='1.4.0'
+    p.rollout.record(teacher)['version']=p.rollout.version
     state=post().json
     key=next(d['key'] for d in state['rows'] if d['name']=='A1')
     keys=sorted(d['key'] for d in state['rows'] if d['ready'])

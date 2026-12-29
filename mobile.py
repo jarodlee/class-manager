@@ -157,6 +157,8 @@ class Mobile:
             for key, d in devices.items():
                 p.refresh(d)
                 item = dict(key=key, name=d['name'])
+                if d.get('routed'):
+                    item['routed']=True
                 if unrestricted:
                     item['group'] = p.membership(d)
                 if 'status' in rights:

@@ -27,7 +27,13 @@ func main() {
 		panic("bad certificate")
 	}
 	c := http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	if len(os.Args) == 2 && os.Args[1] == "/desktop" {
+	interactive := len(os.Args) == 2 && os.Args[1] == "/desktop"
+	token, err := loadIdentity(interactive)
+	if err != nil {
+		return
+	}
+	c.Transport = deviceTransport{base: c.Transport, host: serverAddr + ":5443", token: token, desktop: interactive}
+	if interactive {
 		desktop(c)
 		return
 	}

@@ -1,0 +1,91 @@
+"""Two simulated desktops behind the same NAT, no live network operations."""
+import hashlib
+import importlib
+import json
+import os
+import secrets
+import tempfile
+from pathlib import Path
+
+with tempfile.TemporaryDirectory() as tmp:
+    os.environ.update(WOL_CONFIG=tmp, STATE_DIRECTORY=tmp)
+    root=Path(tmp)
+    (root/'password.hash').write_text('test disabled')
+    import panel as p
+    prefix=p.host.rsplit('.',1)[0]
+    ip=prefix+'.202'
+    gateway='02:00:00:00:02:02'
+    (root/'routers.json').write_text(json.dumps({ip:gateway}))
+    # Reopen with the configured gateway and a fresh in-memory app.
+    def start():
+        global c
+        importlib.reload(p)
+        p.neigh=lambda i:{ip:gateway,p.macip:p.trusted}
+        c=p.app.test_client()
+    start()
+    base='https://'+p.host+':5443'
+    addr=dict(base_url=base,environ_base={'REMOTE_ADDR':ip})
+    admin='http://'+p.host+':5000'
+    opts=dict(base_url=admin,environ_base={'REMOTE_ADDR':p.macip},headers={'Origin':admin,'X-Panel':'1'})
+    tokens=[secrets.token_hex(32) for _ in range(3)]
+    desktop=[hashlib.sha256(('desktop:'+s).encode()).hexdigest() for s in tokens]
+    macs=['02:00:00:00:05:01','02:00:00:00:05:02']
+    def request(path,token,body):
+        return c.post(path,headers={'X-ClassPower-Identity':token},json=body,**addr)
+    def beat(i,**override):
+        body=dict(macs=[macs[i]],version=p.rollout.version,uptime=70)
+        return request('/agent',tokens[i],{**body,**override})
+    def poll(i,status='controls',**fields):
+        return request('/agent/desktop',desktop[i],dict(macs=[macs[i]],version=p.rollout.version,status=status,**fields))
+    def package(i,ticket):
+        return c.get('/agent/package',headers={'X-ClassPower-Identity':tokens[i],'X-Update-ID':ticket},**addr)
+    assert request('/agent','',dict(macs=[macs[0]],version=p.rollout.version,uptime=60)).status_code==403
+    assert beat(0,version='1.4.0').status_code==403
+    assert beat(0,macs=[gateway]).status_code==403
+    p.neigh=lambda i:{ip:'02:00:00:00:00:01'}
+    assert beat(0).status_code==403
+    start()
+    assert poll(0).status_code==403 and not p.newcomers
+    originals=dict(p.owners)
+    assert beat(0).status_code==beat(1).status_code==200
+    assert len(p.newcomers)==2 and originals==p.owners
+    a,b=p.group_devices('ungrouped').values()
+    assert a['id']!=b['id'] and a['ip']==b['ip']==ip and a['routed']
+    assert beat(0,macs=[macs[1]]).status_code==403
+    assert request('/agent/desktop',tokens[0],dict(macs=[macs[0]],status='check')).status_code==403
+    assert poll(0,'check').status_code==204
+    assert not any(secret in p.enrollment.read_text() for secret in tokens+desktop)
+    assert c.post('/enrollment',json=dict(id=a['id'],name='办公室测试',group='teachers',**{'from':'ungrouped'}),**opts).status_code==200
+    start()
+    a,b=p.devices[a['id']],p.devices[b['id']]
+    assert not p.online(a) and not p.power_targets('wake',[a,b])
+    assert a['name']=='办公室测试' and p.membership(a)=='teachers'
+    assert beat(0).status_code==beat(1).status_code==200 and len(p.newcomers)==2
+    for action in ('restart','shutdown'):
+        res=c.post('/action',json=dict(id=a['id'],action=action,group='teachers'),**opts)
+        assert res.json['count']==1 and beat(1).json=={}
+        assert beat(0).json['action']==action
+        a['job']=None
+    w=p.walls
+    w.images['demo']=dict(number='001',name='demo.jpg',key='demo')
+    (w.root/'demo.jpg').write_bytes(b'test-only')
+    assert c.post('/walls/send',json=dict(target=a['id'],group='teachers',key='demo'),**opts).json['count']==1
+    assert beat(0).json['action']=='desktop' and beat(1).json=={}
+    assert poll(1,'check').status_code==204
+    assert poll(0,'check').data==b'test-only'
+    state=c.post('/software/api',json=dict(command='state'),**opts).json
+    assert poll(0).status_code==poll(1).status_code==200
+    key=next(d['key'] for d in state['rows'] if d['name']==a['name'])
+    for kind,value in [('key','left'),('volume','50'),('launch','paint')]:
+        assert c.post('/software/api',json=dict(target=key,command=kind,value=value,revision=state['revision']),**opts).json['count']==1
+        assert 'id' not in poll(1).json
+        job=poll(0).json
+        assert job['kind']==kind and job['value']==value
+        poll(0,ack=job['id'],result='ok')
+    r=p.rollout
+    record=r.record(a)
+    record['version']='1.4.0'
+    assert r.publish({a['id']:a})==1
+    ticket=beat(0,version='1.4.0').json['id']
+    assert package(1,ticket).status_code==403 and package(0,ticket).status_code==200
+    print('PASS: NAT registration, isolation, credentials, persistence, desktop, power, wallpaper and package')
