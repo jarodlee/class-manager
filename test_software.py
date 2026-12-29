@@ -10,6 +10,8 @@ with tempfile.TemporaryDirectory() as temp:
     origin = 'https://mobile.example.org'
     (Path(temp)/'mobile.origin').write_text(origin)
     (Path(temp)/'password.hash').write_text('test disabled')
+    (Path(temp)/'brand.json').write_text('{"title":"示例平台","owner":"示例学校","email":"it@example.org"}')
+    (Path(temp)/'school.png').write_bytes(b'logo')
     import panel as p
     from software import valid_path, Software
     b = p.wechat
@@ -42,7 +44,17 @@ with tempfile.TemporaryDirectory() as temp:
     assert '所有电脑音量' in admin.get('/software',**opts).text
     page = phone.get('/',**mobile).text
     assert 'softwareRole' in page and 'data-cfasync="false"' in page
+    for url in ('/', '/teachers', '/ungrouped','/wallpapers','/wechat'):
+        html = admin.get(url,**opts).text
+        assert 'id="publish"' not in html and '/publish' not in html
+        assert '示例平台' in html and '示例学校 版权所有' in html
+    for html in (admin.get('/login',**agent).text,admin.get('/software',**opts).text,page):
+        assert '<title>示例平台</title>' in html and 'mailto:it@example.org' in html
+        assert 'data:image/png;base64,bG9nbw==' in html
+    assert 'id="publish"' in page and 'id="publish"' in admin.get('/software',**opts).text
     assert mpost(command='state').status_code==403
+    assert mpost(command='publish').status_code==403
+    assert admin.post('/publish',json={},**opts).status_code==404
     code = mpost('apply',name='老师').json['code']
     def grant(enabled, scope='all'):
         text=admin.get('/wechat',**opts).text
@@ -52,6 +64,7 @@ with tempfile.TemporaryDirectory() as temp:
     assert grant(True,'students')==400
     assert grant(False)==200
     assert mpost('view').json['superadmin'] is False and mpost(command='state',superadmin=True).status_code==403
+    assert mpost(command='publish',superadmin=True).status_code==403
     assert grant(True)==200 and mpost('view').json['superadmin'] is True
     assert '超级管理员' in admin.get('/wechat',**opts).text
     assert not beat()
@@ -112,9 +125,24 @@ with tempfile.TemporaryDirectory() as temp:
         poll(ack=job['id'],result='ok')
         assert post().json['done']==1
     assert not sw.queues[old['id']]
+    lanplan=post().json['updates']['groups']['teachers']
+    updates=mpost(command='state').json['updates']
+    assert updates['version']==p.rollout.version
+    body=dict(command='publish',group='teachers',version=updates['version'])
+    assert mpost(**body,token=lanplan['token']).status_code==409
+    assert mpost(command='publish',group='all').status_code==400
+    plan=updates['groups']['teachers']
+    assert plan['count']>0
+    body['token']=plan['token']
+    assert mpost(**{**body,'version':'0.0.0'}).status_code==409
+    assert mpost(**body).json['count']==plan['count']
+    assert mpost(**body).status_code==409
+    assert not p.rollout.record(old).get('target')
+    assert mpost(command='state').json['updates']['groups']['teachers']['count']==0
     mkey=next(r['key'] for r in mpost(command='state').json['rows'] if r['name']=='A1')
     assert mpost(command='key',target=mkey,value='down').status_code==200
     assert grant(False)==200 and 'id' not in poll().json
     assert mpost(command='state').status_code==403
+    assert mpost(**body).status_code==403
     assert not any(d['job'] for d in p.devices.values())
-    print('PASS: software roles, allowlist, desktop handshake, single arrows, batches, volume, expiry, revocation')
+    print('PASS: branding, update authorization, group isolation, stale version, replay, software roles, allowlist, desktop handshake, single arrows, batches, volume, expiry, revocation')

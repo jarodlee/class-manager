@@ -32,6 +32,10 @@
 #soft #slist{max-height:245px;overflow:auto}#soft #slist div{border-bottom:1px solid var(--edge);padding:8px 0;overflow-wrap:anywhere;font-size:13px}
 #soft #snote{white-space:pre-line;max-height:180px;overflow:auto}
 @media(max-width:740px){ #soft .smain{display:block}#soft .scard{padding:14px}#soft .shero{gap:6px;padding:14px}#soft h2{font-size:18px}#soft .sapps{grid-template-columns:repeat(2,minmax(0,1fr))}#soft .sapps i{flex-basis:26px;line-height:27px}#soft .sapps button{font-size:14px;gap:5px;padding:8px 5px}}
+#soft #updateGroup{flex:1;min-width:120px;width:auto;margin:0;height:44px}
+#soft #publish{padding-inline:18px}
+#soft #newVersion{color:#145cb4;font-size:14px;font-weight:600}
+#soft .updateControls{margin:12px 0 8px}#soft #updateInfo{color:#253e58;font-weight:550;margin-bottom:4px}
 </style>
 <div id="soft" {% if handheld %}hidden{% endif %}>
 <div class="shero"><div><h2>软件控制</h2><small>需客户端 1.4.0 及以上，并已登录 Windows</small></div><div><b id="sonline">—</b> <small>桌面在线</small></div></div>
@@ -54,6 +58,15 @@
 <div class="scard"><div class="srow"><h3>所有电脑音量</h3><small id="svolCount"></small></div>
 <p>独立于上方选择，覆盖所有分组。50% 和最大音量会解除静音。</p>
 <div class="vol"><button data-level="mute">静音</button><button data-level="50">50%</button><button data-level="100">最大音量</button></div>
+</div>
+<div class="scard" id="updatePanel" hidden>
+<div class="srow"><h3>客户端更新</h3><span id="newVersion"></span></div>
+<div class="srow updateControls">
+<select id="updateGroup" aria-label="更新分组"><option value="">选择更新分组</option><option value="students">学生电脑</option><option value="teachers">教师电脑</option><option value="ungrouped">未分组</option></select>
+<button id="publish" class="sprimary" disabled>下发更新</button>
+</div>
+<p id="updateInfo"></p><p>离线电脑下次接入时检查更新。只重启客户端，不重启电脑。</p>
+<div class="sstate" id="updateResult" role="status"></div>
 </div>
 <details class="scard"><summary>软件路径管理 · 超级管理员</summary>
 <label>软件<select id="sprogram"><option value="">＋ 添加软件</option></select></label>
@@ -93,7 +106,33 @@ function loadEntry(){
  get('sremove').hidden=!a||(a.builtin&&!a.path);
  set('sremove',a?.builtin?'恢复自动查找':'移除软件');set('scatalogMsg','')
 }
+const updateGroup=get('updateGroup'), publish=get('publish');
+function drawUpdate(){
+ const info=state?.updates,plan=info?.groups[updateGroup.value];
+ get('updatePanel').hidden=!info;
+ publish.disabled=busy||!plan?.count||!pollAt;
+ set('newVersion',info?'v'+info.version:'');
+ set('updateInfo',plan?'可登记 '+plan.count+' 台'+(plan.unknown?'，含 '+plan.unknown+' 台未上报版本':''):'');
+}
+updateGroup.onchange=()=>{set('updateResult','');drawUpdate()};
+publish.onclick=async()=>{
+ const group=updateGroup.value,info=state?.updates,plan=info?.groups[group];
+ if(!active||busy||!plan?.count)return;
+ if(!pollAt||Date.now()-pollAt>9000){set('updateResult','正在刷新，请核对后再操作。');refresh();return}
+ const label=groups[group]+' · v'+info.version;
+ if(!confirm(label+'\n确认向该组 '+plan.count+' 台电脑下发更新？'+
+    (plan.unknown?'\n其中 '+plan.unknown+' 台尚未上报版本，接入后再检查。':'')+
+    '\n离线电脑下次接入时检查。只重启客户端，不重启电脑。'))return;
+ busy=true;updateGroup.disabled=true;drawUpdate();
+ const token=epoch;
+ try{
+  const result=await request({command:'publish',group,version:info.version,token:plan.token});
+  if(token===epoch)set('updateResult',label+' · 已登记 '+result.count+' 台，等待客户端回报。')
+ }catch(e){if(token===epoch)set('updateResult',e.message)}
+ finally{busy=false;updateGroup.disabled=false;pollAt=0;drawUpdate();refresh()}
+};
 function display(){
+ drawUpdate();
  const rows=state.rows, key=selector.value;
  set('sonline',rows.filter(x=>x.connected).length+' / '+rows.length);
  const newHash=JSON.stringify(rows.map(d=>[d.key,d.name,d.status,d.group]));
@@ -130,7 +169,7 @@ function display(){
   const item=document.createElement('div');item.textContent=[r.name,r.status,r.note].filter(Boolean).join(' · ');results.append(item)
  }
  if(!warning)set('sresult',state.total?'上次操作 · 成功 '+state.done+' / '+state.total+'，等待 '+state.pending+'，失败 '+state.failed.length:'');
- if(!warning)say(state.failed.length?state.failed.join('\n'):total?'':'当前没有可下发的电脑。请确认客户端版本和在线状态。',state.failed.length>0);
+ if(!warning)say(state.failed.length?state.failed.join('\n'):total?'':'暂无可控制的桌面。请检查客户端版本和在线状态。',state.failed.length>0);
 }
 async function refresh(){
  if(!active||loading||document.hidden)return;
@@ -138,7 +177,7 @@ async function refresh(){
  try{
   const r=await request({command:'state',focus:selector.value});
   if(active&&token===epoch){state=r;pollAt=Date.now();display()}
- }catch(e){if(token===epoch){pollAt=0;say(e.message,true)}}
+ }catch(e){if(token===epoch){pollAt=0;drawUpdate();say(e.message,true)}}
  finally{loading=false}
 }
 async function configure(remove){
@@ -199,7 +238,7 @@ if(phone){
    if(active){epoch++;active=false;root.hidden=true}
    get('powerTab').setAttribute('aria-pressed','true');get('softTab').setAttribute('aria-pressed','false');
    if(state){
-    state=null;catalog='';listHash='';selector.replaceChildren();editor.replaceChildren();
+    state=null;updateGroup.value='';set('updateResult','');drawUpdate();catalog='';listHash='';selector.replaceChildren();editor.replaceChildren();
     for(const id of ['sapps','slist','sresult','stargetInfo','spadName','scatalogMsg','snote'])set(id,'');
     get('spath').value='';get('sname').value=''
    }

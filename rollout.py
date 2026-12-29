@@ -49,13 +49,21 @@ def status(d):
     if r.get('target')==version:return r['status']
     return '可更新' if v else '未上报版本'
 
-def publish(devices):
-    verify()
-    count=0
-    for d in devices.values():
+def candidates(devices):
+    selected={}
+    for key,d in devices.items():
         r=record(d)
         if d['disabled'] or busy(d) or r.get('version')=='legacy' or number(r.get('version'))>=number(version):continue
         if r.get('target')==version and r.get('status')=='等待接入':continue
+        selected[key]=d
+    return selected
+
+def publish(devices):
+    if verify()!=release:
+        raise ValueError('Release changed since startup')
+    count=0
+    for d in candidates(devices).values():
+        r=record(d)
         r.update(target=version,status='等待接入')
         count+=1
     save()

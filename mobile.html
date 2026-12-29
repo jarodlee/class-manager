@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f4f7fb">
-<title>电脑控制</title>
+<title>{{brand.title}}</title>
 <style nonce="{{nonce}}">
 *{box-sizing:border-box}body{font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;background:#f4f7fb;color:#142c44;margin:0}main{width:min(94%,680px);margin:auto;padding:28px 6px max(38px,env(safe-area-inset-bottom))}header,.line,.buttons{display:flex;align-items:center;justify-content:space-between;gap:8px}header{margin-bottom:20px}h1,h2,p{margin:0}h1{font-size:26px;letter-spacing:-.5px}h2{font-size:18px;overflow-wrap:anywhere}p,small{color:#506781;overflow-wrap:anywhere}p{margin:8px 0 15px}small{font-size:13px}input,button{font:inherit;font-size:16px;color:inherit;border-radius:12px;min-height:46px;border:1px solid #d6e0ed;background:#fff;padding:10px 14px}input{width:100%;margin:7px 0 15px}button{cursor:pointer;font-weight:550}button:disabled{opacity:.46;cursor:default}button.main{background:#1462c8;color:white;border-color:#1462c8}button.text{background:none;border:none;font-size:14px;color:#426387;padding:8px}button.red{color:#aa3133;background:#fff7f7;border-color:#f3d9d9}button.wake{color:#08684f;background:#edf9f4;border-color:#c7e9dd}section,article,.box{background:#fff;border-radius:18px;border:1px solid #e0e7f0;padding:19px;margin-bottom:12px}article{padding:15px}.buttons{margin-top:13px}.buttons button{flex:1;padding:9px 3px;font-size:15px}#summary{background:#133357;color:white;border:none}#summary p,#summary small{color:#ccdef5}#summary p{margin-bottom:0}#code{display:block;font:600 clamp(25px,8vw,38px)/1.6 ui-monospace,monospace;letter-spacing:3px;color:#155ab6;margin:16px 0}.full{width:100%}.tag{font-size:13px;color:#4b6177;background:#eff3f8;padding:4px 10px;border-radius:28px;white-space:nowrap}.on{color:#10654e;background:#dbf6ec}.busy{color:#955208;background:#fff1d9}#feed{position:sticky;top:8px;z-index:2;background:#162d48;color:white;border-radius:12px;padding:12px;margin:12px 0;overflow-wrap:anywhere}#feed:empty,[hidden]{display:none!important}#mask{position:fixed;inset:0;z-index:3;background:#10203980;padding:15px;display:grid;place-items:center}#box{width:min(100%,420px);max-height:88vh;overflow:auto;padding:20px}#names{max-height:32vh;overflow:auto;overflow-wrap:anywhere;font-size:14px}#filter{margin:0 0 12px}#clock{display:block;margin:10px 0}#leave{margin-top:14px}.hint{display:block;margin:10px 2px}.badge{display:grid;place-items:center;width:43px;height:43px;border-radius:15px;background:#1462c8;color:white;margin-right:4px}.title{display:flex;align-items:center;gap:8px}svg{display:block}button:focus-visible,input:focus-visible{outline:3px solid #82b9f1}#apply{margin-top:10px}
 #groups{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:#e4ebf5;border-radius:14px;margin-bottom:14px;padding:4px}
@@ -10,9 +10,21 @@
 #groups button[aria-pressed=true]{background:#fff;color:#145cb4;box-shadow:0 1px 4px #173f661a}
 #stats{white-space:pre-line}
 #groups b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
+
+body{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+.school{width:54px;height:54px;object-fit:contain;border-radius:50%;mix-blend-mode:multiply;flex:none}
+.copyright{border-top:1px solid #dae3ec;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 24px;color:#586d80;font-size:13px;text-align:center;padding:18px 4px max(22px,env(safe-area-inset-bottom));margin:auto auto 0;line-height:1.6;width:min(1180px,92%)}
+.copyright a{color:#1558a5;text-decoration:none}.copyright a:hover{text-decoration:underline}
+@media(max-width:460px){.copyright{flex-direction:column}.school{width:40px;height:40px}}
+
+main{margin:0 auto;padding-bottom:18px}
+header{gap:4px}header h1{font-size:clamp(16px,4.55vw,24px);letter-spacing:0;line-height:1.35;text-wrap:balance}
+#refresh{flex:none;padding:4px;min-width:40px}
+.copyright{width:min(92%,660px)}
+@media(max-width:365px){.title{gap:5px}.school{width:33px;height:33px}header h1{font-size:14.5px}}
 </style></head>
 <body><main>
-<header><div class="title"><span class="badge"><svg width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round"><path d="M12 2v9M6.4 5.6a9 9 0 1 0 11.2 0"/></svg></span><h1>电脑控制</h1></div><button class="text" id="refresh">刷新</button></header>
+<header><div class="title">{% if brand.logo %}<img class="school" src="{{brand.logo}}" alt="{{brand.owner}}校徽">{% endif %}<h1>{{brand.title}}</h1></div><button class="text" id="refresh">刷新</button></header>
 <div id="feed" role="status" aria-live="polite">正在核对授权…</div>
 <section id="new" hidden><h2>申请使用</h2>
 <p>输入姓名后，向管理员出示本页生成的申请编号。批准后即可在这里控制指定电脑。</p>
@@ -29,6 +41,7 @@
 <!--software-->
 <button id="leave" class="text full" hidden>解除本机授权</button>
 </main>
+<footer class="copyright"><span>© {{copyright_year()}} {{brand.owner}} 版权所有</span>{% if brand.email %}<span>联系邮箱 <a href="mailto:{{brand.email}}">{{brand.email}}</a></span>{% endif %}</footer>
 <div id="mask" hidden><div class="box" id="box" role="dialog" aria-modal="true" aria-labelledby="question"><h2 id="question"></h2><p id="detail"></p><div id="names"></div>
 <div class="buttons"><button id="cancel">取消</button><button id="ok" class="main">确认</button></div></div></div>
 <script data-cfasync="false" nonce="{{nonce}}">

@@ -120,6 +120,18 @@ class Bridge:
         self.app = Flask('wechat_callback', static_folder=None)
         self.app.config['MAX_CONTENT_LENGTH'] = 65536
         self.app.add_url_rule(PATH, view_func=self.callback, methods=['GET', 'POST'])
+        brand = dict(title='机房电源控制台', owner='Class Manager', email='', logo='')
+        settings = self.config.with_name('brand.json')
+        if settings.is_file():
+            values = json.loads(settings.read_text(encoding='utf-8'))
+            for field in ('title', 'owner', 'email'):
+                if values.get(field):
+                    brand[field] = values[field]
+        logo = self.config.with_name('school.png')
+        if logo.is_file():
+            brand['logo'] = 'data:image/png;base64,' + base64.b64encode(logo.read_bytes()).decode()
+        for site in (panel.app, self.app):
+            site.jinja_env.globals.update(brand=brand, copyright_year=lambda: time.strftime('%Y'))
         self.software = Software(self)
         self.mobile = Mobile(self, GROUPS, RIGHTS)
         panel.app.add_url_rule('/software/api', view_func=self.software_api, methods=['POST'])
@@ -154,7 +166,7 @@ class Bridge:
         name = '内网管理员 · ' + request.remote_addr
         app = self.mobile.identity if self.mobile.origin else ''
         with self.panel.lock, closing(self.connect()) as db, db:
-            return self.software.handle(db, name, name, app, data)
+            return self.software.handle(db, name, name, app, data, can_publish=request.local_mac)
 
     def admin(self):
         p, account = self.panel, self.account()

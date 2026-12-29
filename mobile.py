@@ -64,7 +64,7 @@ class Mobile:
         nonce = secrets.token_hex(16)
         res = self.bridge.app.make_response(render_template_string(self.template, nonce=nonce, handheld=True, lifetime_days=LIFETIME_DAYS))
         res.headers['Content-Security-Policy'] = (
-            f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
+            f"default-src 'none'; img-src data:; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
             "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         return res
 
@@ -139,7 +139,7 @@ class Mobile:
         if data.get('op') == 'software':
             if not admin:
                 abort(403)
-            return b.software.handle(db, uid, row['name']+' #'+uid[:6], self.identity, data)
+            return b.software.handle(db, uid, row['name']+' #'+uid[:6], self.identity, data, can_publish=True)
         rights = [r for r in rights if r in self.rights]
         p.last_view = p.now()
         unrestricted = scope == 'all'

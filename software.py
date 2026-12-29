@@ -143,12 +143,33 @@ class Software:
         self.catalog = info
         return label
 
-    def handle(self, db, actor, who, app, data):
+    def update_plan(self, actor, group):
+        p = self.p
+        eligible = p.rollout.candidates(p.group_devices(group))
+        roster = sorted((key, d['name'], p.rollout.record(d).get('version', ''))
+                        for key, d in eligible.items())
+        snapshot = json.dumps([actor, group, p.rollout.release['sha256'], roster])
+        return dict(count=len(roster), unknown=sum(not version for _, _, version in roster),
+                    token=hashlib.sha256(snapshot.encode()).hexdigest())
+
+    def handle(self, db, actor, who, app, data, *, can_publish=False):
         if not isinstance(data,dict):
             abort(400)
         p, now = self.p, self.p.now()
         action = data.get('command')
         digest = hashlib.sha256(json.dumps(self.catalog,sort_keys=True).encode()).hexdigest()[:20]
+        if action=='publish':
+            if not can_publish:
+                abort(403)
+            group = data.get('group')
+            plan = self.update_plan(actor, group)
+            if data.get('version')!=p.rollout.version or data.get('token')!=plan['token']:
+                abort(409)
+            if not plan['count']:
+                return jsonify(count=0)
+            count = p.rollout.publish(p.group_devices(group))
+            self.bridge.log(db, app, who, f"下发更新 · {p.labels[group]} · {p.rollout.version} · {count} 台")
+            return jsonify(count=count)
         if action=='configure':
             if data.get('revision')!=digest:
                 abort(409)
@@ -173,7 +194,11 @@ class Software:
                                  connected=connected,status=status,note=self.last.get(key,'')))
             batch = self.batches.get(actor,[])
             results = [j['result'] for j in batch]
-            return jsonify(rows=rows,revision=digest,apps=[dict(id=k,builtin=k in DEFAULTS,**v)
+            updates = None
+            if can_publish:
+                updates = dict(version=p.rollout.version, groups={
+                    g:self.update_plan(actor, g) for g in ('students','teachers','ungrouped')})
+            return jsonify(rows=rows,updates=updates,revision=digest,apps=[dict(id=k,builtin=k in DEFAULTS,**v)
                        for k,v in self.catalog.items()],total=len(results),done=results.count('已执行'),
                        pending=results.count(''),failed=[j['device']+' · '+j['result'] for j in batch
                        if j['result'] and j['result']!='已执行'])

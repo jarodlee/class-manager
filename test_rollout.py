@@ -16,8 +16,10 @@ with tempfile.TemporaryDirectory() as tmp:
         a=c.post('/agent',json=dict(macs=[mac],uptime=200,version=v,**kwargs),**agent)
         assert a.status_code==200
         return a.json
-    def publish():
-        a=c.post('/publish',headers={'X-Panel':'1','Origin':base},json={'version':r.version,'group':'students'},**opts)
+    def publish(group='students'):
+        headers={'X-Panel':'1','Origin':base}
+        plan=c.post('/software/api',headers=headers,json={'command':'state'},**opts).json['updates']['groups'][group]
+        a=c.post('/software/api',headers=headers,json=dict(command='publish',version=r.version,group=group,token=plan['token']),**opts)
         assert a.status_code==200
         return a.json['count']
     assert c.post('/publish',json={},**agent).status_code==403
@@ -41,7 +43,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert publish()==1
     resp=beat('1.1.98')
     assert c.get('/agent/package',headers=token,**agent).status_code==403
-    assert not beat(r.version)
+    assert beat(r.version).get("action")=="desktop"  # Software tab is active after upgrade.
     assert r.status(d)=='已是最新' and not r.busy(d)
     assert publish()==0
     assert not beat('9.9.9')
@@ -55,7 +57,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert c.get('/teachers',**opts).status_code==200
     assert c.get('/teachers',**agent).location=='/login'
     headers={'Origin':base,'X-Panel':'1'}
-    assert c.post('/publish',headers=headers,json={'group':'teachers','version':r.version},**opts).json['count']==3
+    assert publish('teachers')==3
     assert c.post('/action',headers=headers,json={'group':'students','action':'wake','id':teachers[0]['id']},**opts).status_code==400
     def batch(group):
         return c.post('/action',headers=headers,json={'group':group,'action':'wake','id':'all'},**opts)

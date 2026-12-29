@@ -176,7 +176,7 @@ def guard():
 
 @app.after_request
 def headers(r):
-    r.headers.update({'Cache-Control':'no-store','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"})
+    r.headers.update({'Cache-Control':'no-store','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"})
     return r
 
 @app.route('/login',methods=['GET','POST'])
@@ -314,14 +314,6 @@ def action():
             if not eligible or data.get('targets')!=sorted(d['id'] for d in eligible):abort(409)
         count=queue_power(a,eligible,request.remote_addr)
     return jsonify(count=count)
-
-@app.post('/publish')
-def publish():
-    if request.get_json().get('version')!=rollout.version:abort(409)
-    with lock:
-        count=rollout.publish(group_devices(request.get_json().get('group')))
-        print(strftime('%F %T'),request.remote_addr,'update',rollout.version,count,flush=True)
-        return jsonify(count=count)
 
 @app.get('/agent/package')
 def package():

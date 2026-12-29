@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{% if label %}{{label}} · {% endif %}机房电源控制台</title>
+<title>{{brand.title}}</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#192e43;font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{width:min(1180px,94%);margin:28px auto 60px}header,.line,.controls,.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.line{justify-content:space-between}header{margin-bottom:24px}h1,h2,p{margin:0}h1{font-size:clamp(22px,4vw,30px);letter-spacing:-.5px}small,.muted{font-size:13px;color:#5d6d80}a{color:#1558a5;text-decoration:none}button,input,select{font:inherit;border-radius:9px;padding:9px 14px;border:1px solid #d9e1eb;color:inherit;background:white;min-height:42px}button,select{cursor:pointer}button:hover:enabled{filter:brightness(.95)}button:disabled{color:#8b99a8;background:#f7f9fc;cursor:default}button.primary{background:#155cd0;border-color:#155cd0;color:white;font-weight:600}button.danger:enabled,.error{color:#b63337}.summary{background:#132e50;color:white;border-radius:18px;padding:22px 26px;display:flex;align-items:center;gap:6%;flex-wrap:wrap}.summary span{color:#c8d8eb;font-size:13px}.summary b{display:block;font-size:30px;line-height:1.3;font-weight:600;font-variant-numeric:tabular-nums}#on{color:#6ceaca}.summary button{margin-left:auto;background:#f7fbff;color:#15468e;border:none;font-weight:600}.controls{margin:22px 0 16px}.controls input{width:230px;min-width:0}.controls small{margin-left:auto}#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(265px,100%),1fr));gap:14px}article,dialog,.login{background:white;border:1px solid #dfe6ee;border-radius:15px;padding:17px;box-shadow:0 2px 4px #20365604}article strong{font-size:19px}article .tag{font-size:12px;padding:4px 9px;border-radius:20px;background:#eef2f7;color:#546477}.tag.live{background:#dbf6ee;color:#04644e}.tag.busy{background:#fff2d5;color:#884800}article small{display:block;font:12px/1.7 ui-monospace,monospace;margin:9px 0;overflow-wrap:anywhere}.note{font-size:13px;color:#34547c;min-height:24px;margin-bottom:9px}.actions{gap:6px}.actions button{flex:1;padding:6px;font-size:14px}.actions button:first-child:enabled{background:#eaf2ff;color:#134faf;border-color:#eaf2ff}dialog,.login{width:min(410px,92%);padding:26px;box-shadow:0 16px 56px #16305215}dialog::backdrop{background:#0c203b77}dialog p,.login p{margin:14px 0 22px}.login{margin:16vh auto}.login input,.login button{width:100%;margin-top:12px}details{margin:16px 0;color:#55687e;font-size:14px}summary{cursor:pointer}#toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);padding:11px 20px;border-radius:12px;background:#122e50;color:white;width:max-content;max-width:94%}#warning{color:#ae3333}button:focus-visible,a:focus-visible{outline:3px solid #68abf9} @media(max-width:680px){main{width:92%;margin-top:18px}.summary{justify-content:space-between;padding:17px;gap:12px}.summary button{width:100%;margin-top:6px}.summary b{font-size:25px}.controls input{flex:1}.controls small{width:100%}header{margin-bottom:14px}#grid{gap:10px}}
 
@@ -57,15 +57,29 @@ nav a{padding:10px 4px;white-space:nowrap}
 #message{white-space:pre-line;max-height:45vh;overflow:auto;overflow-wrap:anywhere}
 #ok[data-kind="shutdown"]{background:#b52b36;border-color:#b52b36}
 @media(max-width:650px){.batch .actions{min-width:0;width:100%}.batch{padding:15px}}
+
+body{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+.school{width:54px;height:54px;object-fit:contain;border-radius:50%;mix-blend-mode:multiply;flex:none}
+.copyright{border-top:1px solid #dae3ec;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 24px;color:#586d80;font-size:13px;text-align:center;padding:18px 4px max(22px,env(safe-area-inset-bottom));margin:auto auto 0;line-height:1.6;width:min(1180px,92%)}
+.copyright a{color:#1558a5;text-decoration:none}.copyright a:hover{text-decoration:underline}
+@media(max-width:460px){.copyright{flex-direction:column}.school{width:40px;height:40px}}
+
+.brand{display:flex;align-items:center;gap:12px;min-width:0}
+.brand h1{line-height:1.3;letter-spacing:0}
+.login{margin:12vh auto 6vh;width:min(462px,92%)}
+.login h1{font-size:clamp(16px,4.6vw,23px)}
+.login .school{width:44px;height:44px}
+main{margin-bottom:30px}
+@media(max-width:540px){.brand{gap:7px}.brand h1{font-size:clamp(16px,5.2vw,22px)}.login{padding:18px}.login h1{font-size:clamp(15px,4.55vw,21px)}.login .school{width:36px;height:36px}header>.line{width:100%;justify-content:space-between}}
 </style></head><body>
 {% if login %}
-<form class="login" action="/login" method="post"><h1>机房电源控制台</h1><p class="muted">请输入管理密码以查看机位和操作电源。</p>
+<form class="login" action="/login" method="post"><div class="brand">{% if brand.logo %}<img class="school" src="{{brand.logo}}" alt="{{brand.owner}}校徽">{% endif %}<h1>{{brand.title}}</h1></div><p class="muted">请输入管理密码以查看机位和操作电源。</p>
 <label for="password">管理密码</label><input id="password" type="password" name="password" required maxlength="128" autocomplete="current-password">
 <div class="error">{{error}}</div><button class="primary">登录</button>
 <div class="download"><a href="/client?v={{release}}" download="ClassPowerSetup.exe">↓ 下载 Windows 客户端</a><small>v{{release}} · Windows 7–11 · 32 / 64 位 · 无需登录</small></div>
 </form>
 {% else %}
-<main><header><div><h1>机房电源控制台</h1><small>Class Manager　/　{% if local %}本机免密{% else %}已登录{% endif %}</small></div>
+<main><header><div class="brand">{% if brand.logo %}<img class="school" src="{{brand.logo}}" alt="{{brand.owner}}校徽">{% endif %}<div><h1>{{brand.title}}</h1><small>{% if local %}本机免密{% else %}已登录{% endif %}</small></div></div>
 <div class="line"><a href="/client?v={{release}}">下载 Windows 安装程序 ↓</a>{% if not local %}<button id="logout">退出</button>{% endif %}</div></header>
 <nav aria-label="控制台">{% for item,link,title in [('students','/','学生电脑'),('teachers','/teachers','教师电脑'),('ungrouped','/ungrouped','未分组'),('software','/software','软件控制'),('library','/wallpapers','壁纸库'),('wechat','/wechat','微信授权')] %}<a href="{{link}}" {% if group==item %}aria-current="page"{% endif %}>{{title}}</a>{% endfor %}</nav>
 {% if group=='software' %}
@@ -140,7 +154,7 @@ $('files').onchange=async()=>{
 {% else %}
 {% if group=='ungrouped' %}<p class="muted" style="margin-bottom:12px">新电脑首次连接后会自动出现在这里。可通过“改名与分组”分配到学生或教师页面。</p>{% endif %}
 <section class="summary"><div><span>启用机位</span><b id="total">—</b></div><div><span>在线</span><b id="on">—</b></div><div><span>未响应</span><b id="off">—</b></div><div><span>已接入</span><b id="ready">—</b></div><button id="all" disabled>全部唤醒</button></section>
-<section class="line" style="margin:18px 0"><div><strong id="release">Windows 客户端</strong><br><small id="rollup">等待版本信息</small><br><small>“疑似未安装”表示从未收到客户端上报，也可能是安装后尚未连通。</small></div><button class="primary" id="publish" disabled>下发更新</button></section>
+<section class="line" style="margin:18px 0"><div><strong id="release">Windows 客户端</strong><br><small id="rollup">等待版本信息</small><br><small>“疑似未安装”表示从未收到客户端上报，也可能是安装后尚未连通。</small></div></section>
 <details id="gallery">
 <summary>下发壁纸 <small id="wallsummary">按编号选择</small></summary>
 <div class="line"><p class="muted">壁纸拉伸铺满桌面，离线电脑登录后补收。需客户端 1.3.0 或更高版本。</p><a href="/wallpapers">管理壁纸库 ↗</a></div>
@@ -158,7 +172,7 @@ $('files').onchange=async()=>{
 <dialog id="wallconfirm"><h2 id="walltitle"></h2><img alt="壁纸预览" id="wallimage"><p id="walltext"></p><div class="actions"><button id="cancelwall" autofocus>取消</button><button id="wallok" class="primary">确认下发</button></div></dialog>
 <details><summary>如何确认开机和启用重启、关机？</summary>
 <p>“网络在线”表示收到登记网卡的 ARP 或 Ping 响应，“已接入”表示 Windows 客户端已响应。未响应也可能是防火墙拦截或地址变化。发出唤醒包后最多跟踪 150 秒。关机后只能确认失去连接。</p>
-<p>下发更新适用于 1.2.0 起的客户端。离线机位下次接入时自动检查，已是最新的跳过。旧版需先用教学软件覆盖安装一次。更新只重启客户端。</p><p>Windows 7 的 32 位和 64 位系统使用同一安装包，自动选择对应版本。双击 ClassPowerSetup.exe 并确认管理员授权，无需解压。教学软件批量下发时，以管理员或 SYSTEM 身份执行 <code>ClassPowerSetup.exe /S</code>（大写 S）。约 10 秒后查看“已接入”。{% if group=='students' %}改名或调整分组后，仍按原网卡地址识别电脑。{% endif %}</p></details>
+<p>请在「软件控制」页按分组更新。自动更新适用于 1.2.0 起的客户端。离线机位下次接入时自动检查，已是最新的跳过。旧版需先用教学软件覆盖安装一次。更新只重启客户端。</p><p>Windows 7 的 32 位和 64 位系统使用同一安装包，自动选择对应版本。双击 ClassPowerSetup.exe 并确认管理员授权，无需解压。教学软件批量下发时，以管理员或 SYSTEM 身份执行 <code>ClassPowerSetup.exe /S</code>（大写 S）。约 10 秒后查看“已接入”。{% if group=='students' %}改名或调整分组后，仍按原网卡地址识别电脑。{% endif %}</p></details>
 <div class="controls"><input type="search" placeholder="查找机位、IP 或网卡地址" aria-label="查找机位" id="q"><select id="filter" aria-label="状态"><option value="all">全部机位</option><option value="live">在线</option><option value="off">未响应</option><option value="ready">已接入</option><option value="upgrade">待更新</option><option value="missing">疑似未安装</option><option value="current">已是最新</option><option value="updating">更新中</option><option value="busy">操作中</option><option value="disabled">已停用</option></select><small id="clock">正在检测…</small></div>
 <p role="alert" id="warning"></p><section id="grid"></section><p id="empty" hidden>没有符合条件的机位</p>
 <footer class="batch" aria-label="本组批量操作">
@@ -189,15 +203,10 @@ function ask(d,action){
  $('message').textContent=d.id==='all'?'仅唤醒「{{label}}」页所有未响应且启用的电脑，包括当前筛选之外的机位。':'网卡 '+d.macs.join(' / ')+(action==='wake'?'。发送后将自动检测上线情况。':'。操作将中断当前使用，请先确认文件已保存。');
  $('ok').textContent='确认'+labels[action];dlg.showModal()
 }
-$('publish').onclick=()=>{
- selected={version:release,group:'{{group}}'};$('title').textContent='下发客户端更新 · '+release;
- $('message').textContent='仅向「{{label}}」页全部启用机位发布此版本，包括当前筛选之外的机位。仅更新支持自动升级且版本较低的客户端，离线机位下次接入时检查。不会重启电脑。';
- $('ok').textContent='确认下发';dlg.showModal()
-};
 $('cancel').onclick=()=>dlg.close();$('all').onclick=()=>ask({id:'all',name:'所有未响应机位'},'wake');
 async function post(path,body){return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Panel':'1'},body:JSON.stringify(body),signal:AbortSignal.timeout(8000)})}
 if($('logout'))$('logout').onclick=async()=>{await post('/logout',{});location.replace('/')};
-$('ok').onclick=async()=>{dlg.close();pending=true;draw();try{let r=await post(selected.version?'/publish':'/action',selected);if(r.status===409&&selected.targets){info('可操作电脑已变化，本次未执行，请重新确认');return}if(!r.ok)throw Error();let n=(await r.json()).count;if(selected.version){info(n?'已为 '+n+' 台登记更新，等待版本回报':'暂无新增更新任务');return}info(n?'已提交 '+n+' 台，请查看机位反馈':'没有可操作的机位，请检查最新状态')}catch{info('提交结果未知，请先核实机位状态')}finally{pending=false;update()}};
+$('ok').onclick=async()=>{dlg.close();pending=true;draw();try{let r=await post('/action',selected);if(r.status===409&&selected.targets){info('可操作电脑已变化，本次未执行，请重新确认');return}if(!r.ok)throw Error();let n=(await r.json()).count;info(n?'已提交 '+n+' 台，请查看机位反馈':'没有可操作的机位，请检查最新状态')}catch{info('提交结果未知，请先核实机位状态')}finally{pending=false;update()}};
 function clientState(d){
  if(!d.version)return 'missing';
  if(['已是最新','版本较新'].includes(d.update))return 'current';
@@ -220,7 +229,6 @@ function draw(){
  $('shutdownAll').disabled=$('restartAll').disabled=pending||!healthy||!nPower;
  $('all').disabled=pending||!healthy||!off.some(d=>!d.busy);
  $('release').textContent='Windows 客户端 · '+(release||'—');
- $('publish').disabled=pending||!release||!healthy||!active.length;
  const tally=kind=>active.filter(d=>clientState(d)===kind).length;
  $('rollup').textContent='已是最新 '+tally('current')+'　待更新 '+tally('upgrade')+'　疑似未安装 '+tally('missing')+'　更新中 '+tally('updating');
  wallTargets();
@@ -314,4 +322,5 @@ $('wallok').onclick=async()=>{
 let rev=0;
 async function update(){const n=++rev;try{const r=await fetch('/state?group={{group}}',{signal:AbortSignal.timeout(7000)});if(r.status===401||r.status===403){location.reload();return}const s=await r.json();if(n!==rev)return;release=s.release;data=s.rows;healthy=!!s.checked;$('clock').textContent=healthy?'自动检测 · '+s.checked:'首次检测中…';$('warning').textContent=''}catch{healthy=false;$('warning').textContent='连接中断，显示上次结果，正在重连…'}draw()}
 update();setInterval(()=>{if(!document.hidden)update()},4000);document.onvisibilitychange=()=>{if(!document.hidden)update()};
-</script>{% endif %}{% endif %}</body></html>
+</script>{% endif %}{% endif %}<footer class="copyright"><span>© {{copyright_year()}} {{brand.owner}} 版权所有</span>{% if brand.email %}<span>联系邮箱 <a href="mailto:{{brand.email}}">{{brand.email}}</a></span>{% endif %}</footer>
+</body></html>
