@@ -1,0 +1,215 @@
+<style {% if handheld %}nonce="{{nonce}}"{% endif %}>
+#soft [hidden],#soft[hidden],.stabs[hidden]{display:none!important}
+.stabs{display:flex;background:#e4ebf5;padding:4px;gap:4px;margin-bottom:14px;border-radius:14px}
+.stabs button{flex:1;background:none;border:0;font-size:15px;color:#47607a}
+.stabs [aria-pressed=true]{background:white;color:#145cb4;box-shadow:0 1px 5px #20365619}
+#soft{--blue:#165cb5;--edge:#dce6f0;--ink:#183451;color:var(--ink);font-size:15px}
+#soft .shero{border-radius:17px;padding:18px 20px;background:#133357;color:white;display:flex;gap:15px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+#soft h2,#soft h3,#soft p{margin:0}#soft h2{font-size:20px}#soft h3{font-size:17px}
+#soft .shero small{color:#cce3fc}#soft .shero b{font-size:22px}
+#soft .smain{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px;margin-top:14px;align-items:start}
+#soft .scard{background:white;border:1px solid var(--edge);border-radius:16px;margin:0 0 13px;padding:17px}
+#soft .srow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+#soft small,#soft p{font-size:13px;color:#526984;line-height:1.6;overflow-wrap:anywhere}
+#soft select,#soft input{display:block;width:100%;min-width:0;font:inherit;font-size:16px;margin:6px 0 9px;background:white;color:var(--ink);border:1px solid #cddbea;border-radius:10px;padding:10px}
+#soft label{font-size:14px;display:block;margin-top:12px}
+#soft button{font-size:15px;min-height:44px;cursor:pointer;font-weight:550;touch-action:manipulation;padding:9px;border:1px solid #d5e2ef;background:white;border-radius:11px;color:#184774;overflow-wrap:anywhere}
+#soft button:disabled{opacity:.52;cursor:default}
+#soft button:active:enabled{transform:translateY(1px);background:#dbeafa}
+#soft .sapps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr));gap:8px;margin-top:13px}
+#soft .sapps button{background:#f2f7ff;display:flex;align-items:center;gap:8px;text-align:left;line-height:1.3}
+#soft .sapps i{font-size:16px;font-weight:700;font-style:normal;border-radius:10px;flex:0 0 32px;text-align:center;line-height:32px;background:#215bbb;color:white}
+#soft .sapps [data-app=paint] i{background:#0a796a}#soft .sapps [data-app=typing] i{background:#a14b16}
+#soft .pad{display:grid;max-width:252px;margin:15px auto 6px;gap:7px;grid-template-columns:repeat(3,1fr);grid-template-areas:". up ." "left center right" ". down .";align-items:center}
+#soft .pad button{font-size:24px;line-height:1;padding:13px;background:#f3f7fd;user-select:none}
+#soft .pad span{font-size:13px;grid-area:center;text-align:center;overflow-wrap:anywhere;color:var(--blue)}
+#soft [data-key=up]{grid-area:up}#soft [data-key=left]{grid-area:left}#soft [data-key=down]{grid-area:down}#soft [data-key=right]{grid-area:right}
+#soft .vol{display:flex;gap:7px;margin-top:14px}#soft .vol button{flex:1;padding:10px 2px}#soft .vol button:last-child{background:#fff7f1;color:#954819;border-color:#f4d6b7}
+#soft .sstate{background:#e8f2ff;padding:10px 13px;margin-top:10px;border-radius:11px;overflow-wrap:anywhere;color:#1b4c81}
+#soft .sstate:empty{display:none}#soft .sstate.bad{color:#9a361f;background:#fff1e9}
+#soft details{font-size:14px;margin:0 0 12px}#soft summary{cursor:pointer;font-weight:600;color:#205c9c}
+#soft .sprimary{background:#145ec0;color:white}#soft .sremove{color:#a72e25}
+#soft #slist{max-height:245px;overflow:auto}#soft #slist div{border-bottom:1px solid var(--edge);padding:8px 0;overflow-wrap:anywhere;font-size:13px}
+#soft #snote{white-space:pre-line;max-height:180px;overflow:auto}
+@media(max-width:740px){ #soft .smain{display:block}#soft .scard{padding:14px}#soft .shero{gap:6px;padding:14px}#soft h2{font-size:18px}#soft .sapps{grid-template-columns:repeat(2,minmax(0,1fr))}#soft .sapps i{flex-basis:26px;line-height:27px}#soft .sapps button{font-size:14px;gap:5px;padding:8px 5px}}
+</style>
+<div id="soft" {% if handheld %}hidden{% endif %}>
+<div class="shero"><div><h2>软件控制</h2><small>需客户端 1.4.0 及以上，并已登录 Windows</small></div><div><b id="sonline">—</b> <small>桌面在线</small></div></div>
+<div class="sstate" id="snote" role="status" aria-live="polite">正在读取客户端…</div>
+<div class="smain">
+<div>
+<div class="scard">
+<h3>启动软件</h3><label>选择电脑或分组<select id="starget"><option value="">请选择目标</option></select></label>
+<p id="stargetInfo"></p>
+<div id="sapps" class="sapps"></div>
+<div id="sresult" class="sstate" aria-live="polite"></div>
+</div>
+<div class="scard"><h3>方向键</h3><small>每次点击只作用于所选电脑的当前窗口。</small>
+<div class="pad">
+<button aria-label="上" data-key="up">↑</button><button aria-label="左" data-key="left">←</button>
+<span id="spadName">请选择单台</span><button aria-label="右" data-key="right">→</button><button aria-label="下" data-key="down">↓</button>
+</div></div>
+</div>
+<div>
+<div class="scard"><div class="srow"><h3>所有电脑音量</h3><small id="svolCount"></small></div>
+<p>独立于上方选择，覆盖所有分组。50% 和最大音量会解除静音。</p>
+<div class="vol"><button data-level="mute">静音</button><button data-level="50">50%</button><button data-level="100">最大音量</button></div>
+</div>
+<details class="scard"><summary>软件路径管理 · 超级管理员</summary>
+<label>软件<select id="sprogram"><option value="">＋ 添加软件</option></select></label>
+<label>显示名称<input type="text" id="sname" maxlength="30" placeholder="例如 金山打字通"></label>
+<label>客户端安装路径<input type="text" id="spath" maxlength="240" autocomplete="off" spellcheck="false" placeholder="D:\教学软件\TypeEasy.exe"></label>
+<p>内置软件默认自动查找。自定义时请填写客户端本地安装目录中的完整 .exe 路径，不加引号或参数。仅添加已确认可信的应用。</p>
+<div class="srow"><button id="ssave" class="sprimary">保存路径</button><button id="sremove" class="sremove" hidden>移除</button></div>
+<p role="status" id="scatalogMsg"></p>
+</details>
+<details class="scard"><summary>客户端状态与执行结果</summary><div id="slist"></div></details>
+</div></div></div>
+<script data-cfasync="false" {% if handheld %}nonce="{{nonce}}"{% endif %}>
+(()=>{
+'use strict';
+const phone={{ 'true' if handheld else 'false' }}, get=id=>document.getElementById(id);
+const root=get('soft'), selector=get('starget'), editor=get('sprogram'), note=get('snote');
+const groups={all:'全部电脑',students:'学生电脑',teachers:'教师电脑',ungrouped:'未分组'};
+let active=!phone, state=null, loading=false, epoch=0, busy=false, catalog='', listHash='', warning='', pollAt=0;
+const one=()=>state?.rows.find(d=>d.key===selector.value);
+const targets=key=>(state?.rows||[]).filter(r=>r.ready&&(key==='all'||key===r.key||key===r.group));
+const set=(id,msg)=>{get(id).textContent=msg};
+function say(text,bad=false){note.textContent=text;note.classList.toggle('bad',bad)}
+async function request(params){
+ const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),8500);
+ try{
+  const res=await fetch(phone?'/control':'/software/api',{method:'POST',credentials:'same-origin',cache:'no-store',
+    headers:{'Content-Type':'application/json',[phone?'X-Control':'X-Panel']:'1'},
+    body:JSON.stringify({op:'software',...params}),signal:abort.signal});
+  if(!res.ok)throw Error(({400:'请检查名称和本地软件路径，不能包含命令、参数或网络共享。',401:'登录已过期，请重新登录。',403:'需要超级管理员权限。',409:'列表或状态已改变，请刷新，检查名称重复或目标电脑是否可用。',429:'操作过快，请稍后重试。'})[res.status]||'服务暂时不可用。');
+  return await res.json()
+ }catch(e){throw Error(e.name==='AbortError'||e instanceof TypeError?'网络异常，请核对执行结果。':e.message)}
+ finally{clearTimeout(timer)}
+}
+function loadEntry(){
+ const a=state?.apps.find(x=>x.id===editor.value);
+ get('sname').value=a?.name||'';get('spath').value=a?.path||'';
+ get('sremove').hidden=!a||(a.builtin&&!a.path);
+ set('sremove',a?.builtin?'恢复自动查找':'移除软件');set('scatalogMsg','')
+}
+function display(){
+ const rows=state.rows, key=selector.value;
+ set('sonline',rows.filter(x=>x.connected).length+' / '+rows.length);
+ const newHash=JSON.stringify(rows.map(d=>[d.key,d.name,d.status,d.group]));
+ if(newHash!==listHash){
+  listHash=newHash;selector.replaceChildren(new Option('请选择目标',''));
+  const batch=document.createElement('optgroup');batch.label='批量启动';
+  for(const [k,label] of Object.entries(groups))batch.append(new Option(label+' · 可下发 '+targets(k).length+' 台',k));
+  selector.append(batch);
+  for(const k of ['students','teachers','ungrouped']){
+   const group=document.createElement('optgroup');group.label=groups[k];
+   for(const d of rows.filter(r=>r.group===k))group.append(new Option(d.name+' · '+d.status,d.key));
+   if(group.childElementCount)selector.append(group)
+  }
+  selector.value=key;if(selector.selectedIndex<0)selector.value=''
+ }
+ if(catalog!==state.revision){
+  const saved=editor.value;catalog=state.revision;get('sapps').replaceChildren();editor.replaceChildren(new Option('＋ 添加软件',''));
+  for(const a of state.apps){
+   editor.append(new Option(a.name,a.id));
+   const btn=document.createElement('button'),icon=document.createElement('i');
+   btn.dataset.app=a.id;icon.textContent=Array.from(a.name)[0];
+   btn.append(icon,document.createTextNode(a.name));btn.onclick=()=>send('launch',a.id,a.name);get('sapps').append(btn)
+  }
+  editor.value=saved;if(editor.selectedIndex<0)editor.value='';loadEntry()
+ }
+ const d=one(), count=targets(selector.value).length, total=targets('all').length;
+ set('stargetInfo',d?(d.note||(d.connected?'':d.status)):selector.value?'可下发 '+count+' 台，离线、旧版和忙碌设备将跳过。':'选择单台电脑后可使用方向键。');
+ set('spadName',d?d.name:'请选择单台');set('svolCount','可下发 '+total+' 台');
+ root.querySelectorAll('[data-app]').forEach(b=>b.disabled=!count||busy);
+ root.querySelectorAll('[data-level]').forEach(b=>b.disabled=!total||busy);
+ root.querySelectorAll('[data-key]').forEach(b=>b.disabled=!d?.connected);
+ const results=get('slist');results.replaceChildren();
+ for(const r of rows){
+  const item=document.createElement('div');item.textContent=[r.name,r.status,r.note].filter(Boolean).join(' · ');results.append(item)
+ }
+ if(!warning)set('sresult',state.total?'上次操作 · 成功 '+state.done+' / '+state.total+'，等待 '+state.pending+'，失败 '+state.failed.length:'');
+ if(!warning)say(state.failed.length?state.failed.join('\n'):total?'':'当前没有可下发的电脑。请确认客户端版本和在线状态。',state.failed.length>0);
+}
+async function refresh(){
+ if(!active||loading||document.hidden)return;
+ const token=epoch;loading=true;
+ try{
+  const r=await request({command:'state',focus:selector.value});
+  if(active&&token===epoch){state=r;pollAt=Date.now();display()}
+ }catch(e){if(token===epoch){pollAt=0;say(e.message,true)}}
+ finally{loading=false}
+}
+async function configure(remove){
+ if(busy||!state)return;
+ const name=get('sname').value.trim(),path=get('spath').value.trim();
+ if(!remove&&(!name||!path)){set('scatalogMsg','请填写软件名称和安装路径。');return}
+ if(!confirm(remove?'确认恢复默认路径或移除这款软件？':'保存为所有电脑共用的软件路径？\n'+name+'\n'+path))return;
+ busy=true;
+ try{
+  await request({command:'configure',app:editor.value,name,path,remove,revision:catalog});
+  editor.value='';warning='';await refresh();set('scatalogMsg','已保存。')
+ }catch(e){set('scatalogMsg',e.message)}
+ finally{busy=false;if(state)display()}
+}
+let chain=Promise.resolve(),buffered=0;
+async function send(command,value,label){
+ if(!state||!active||busy)return;
+ if(!pollAt||Date.now()-pollAt>9000){say('正在刷新，请核对后再操作。');refresh();return}
+ const key=command==='volume'?'all':selector.value,rows=targets(key),bulk=key in groups;
+ if(!rows.length)return;
+ const body={command,target:key,value,revision:catalog};
+ if(bulk){
+  if(command==='key')return;
+  body.targets=rows.map(d=>d.key).sort();
+  const title=command==='volume'?'音量设为'+label:'打开 '+label;
+  if(!confirm(groups[key]+' · '+title+'\n共 '+rows.length+' 台\n'+rows.map(d=>d.name).join('、')))return
+ }
+ warning='';const token=epoch;
+ const execute=async()=>{
+  if(!active||token!==epoch)return;
+  try{
+   const result=await request(body);
+   if(token!==epoch)return;
+   set('sresult','已提交 '+result.count+' 台 · 等待客户端反馈');refresh()
+  }catch(e){warning=e.message;say(warning,true)}
+ };
+ if(command==='key'){
+  if(buffered>=6){say('操作过快，请稍后重试。',true);return}
+  buffered++;const ts=Date.now();
+  chain=chain.then(()=>Date.now()-ts<1300&&selector.value===key?execute():say('过期按键已取消。')).finally(()=>buffered--);
+ }else{
+  busy=true;try{await execute()}finally{busy=false}
+ }
+}
+selector.onchange=()=>{warning='';if(state)display();refresh()};
+editor.onchange=loadEntry;get('ssave').onclick=()=>configure(false);get('sremove').onclick=()=>configure(true);
+root.querySelectorAll('[data-key]').forEach(b=>b.onclick=()=>send('key',b.dataset.key,b.textContent));
+root.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>send('volume',b.dataset.level,b.textContent));
+if(phone){
+ const change=on=>{
+  epoch++;active=on;root.hidden=!on;get('ready').hidden=on;
+  get('softTab').setAttribute('aria-pressed',String(on));get('powerTab').setAttribute('aria-pressed',String(!on));if(on)refresh()
+ };
+ get('powerTab').onclick=()=>change(false);get('softTab').onclick=()=>change(true);
+ window.softwareRole=allowed=>{
+  get('switcher').hidden=!allowed;
+  if(!allowed){
+   if(active){epoch++;active=false;root.hidden=true}
+   get('powerTab').setAttribute('aria-pressed','true');get('softTab').setAttribute('aria-pressed','false');
+   if(state){
+    state=null;catalog='';listHash='';selector.replaceChildren();editor.replaceChildren();
+    for(const id of ['sapps','slist','sresult','stargetInfo','spadName','scatalogMsg','snote'])set(id,'');
+    get('spath').value='';get('sname').value=''
+   }
+  }else get('ready').hidden=active;
+ };
+ window.reloadSoftware=refresh;
+}else{
+ const logout=get('logout');if(logout)logout.onclick=async()=>{await fetch('/logout',{method:'POST',headers:{'X-Panel':'1'},body:'{}'});location.replace('/')};
+ refresh()
+}
+setInterval(refresh,2200);document.addEventListener('visibilitychange',refresh);
+})();
+</script>

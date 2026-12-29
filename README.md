@@ -7,11 +7,22 @@
 - **壁纸库**：多图上传、去重、连续编号、预览、单机或按组下发，用户登录后拉伸应用。
 - **客户端更新**：已接入的兼容版本可接收签名更新，离线电脑下次接入时检查。按版本区分待更新、疑似未安装、更新中和最新状态。
 
+## 软件控制（客户端 1.4.0 起）
+
+内网控制台在「软件控制」页操作。手机用户需在「微信授权」中获得全部电脑、四项电源权限并单独勾选「超级管理员」，才能查看和操作软件控制。仅授予全部电脑不会自动获得此角色。角色与已审核的浏览器绑定，不按姓名判断。
+
+- 保留原有客户端更新流程。安装新版本后，用户登录 Windows，打开软件页等待「桌面在线」。只上架安装包不会触发自动更新，需管理员在对应分组单独下发。
+- 选择单机、分组或全部电脑，打开 Chrome、画图、金山打字通等已安装应用。选中单台桌面在线电脑后，可向前台窗口发送上下左右四个方向键。按键不允许批量发送。应用启动成功仅说明进程创建成功，按键反馈表示系统已接收输入。
+- 音量始终作用于所有分组的可用客户端。静音保留原音量，50% 和最大音量会解除静音。批量操作在确认后重新比对可用名单。离线、忙碌、停用和旧版客户端不参与。方向键等待最多 2 秒，启动及音量等待最多 22 秒。未登录桌面可能超时，不保留离线指令。
+- 路径管理支持覆盖内置路径、恢复自动查找或添加应用。只使用客户端上受管理员保护的本地安装目录，例如 `D:\教学软件\TypeEasy.exe`。不支持命令行参数、脚本、共享路径和系统工具目录。客户端使用现有低权限交互桌面任务运行操作，启动程序时不经命令解释器。软件列表保存于 StateDirectory 下的 programs.json，运行期队列不写磁盘。
+- 服务端只接受已登记的软件编号、四个方向或三个音量档位。操作记录可在「微信授权」中查看，执行反馈显示在软件页。升级后建议先在一台已登录的测试电脑核对软件路径、音频输出及前台窗口。
+
 ## 源码布局
 
 | 文件 | 用途 |
 | --- | --- |
 | panel.py、index.html | 登录、设备分组、电源控制和网页 |
+| software.py、software.html、controls_windows.go、programs.go | 应用目录、桌面操作及执行反馈 |
 | walls.py、rollout.py | 图片库、客户端升级、任务记录 |
 | power.go、update.go | Windows 心跳、电源操作及验证更新 |
 | desktop_windows.go、wallpaper.go | 登录用户桌面设置及图片校验 |
@@ -52,6 +63,7 @@ export CLASSPOWER_KEY="$HOME/.classpower/release.key"
 python3 installer/release.py init
 sh installer/build-agents.sh
 sh installer/package.sh
+go test programs.go programs_test.go
 go test update.go update_test.go
 ```
 
@@ -59,7 +71,7 @@ go test update.go update_test.go
 
 ## 部署与使用
 
-- 创建无登录权限的 wolpanel 系统用户和组。将 panel.py、rollout.py、walls.py、wechat_bridge.py、wechat.html、mobile.py、mobile.html、index.html、mac_list.txt、ClassPowerSetup.exe、release.json、release.pub 部署到 /opt/wolpanel/。程序文件仅管理员可写。
+- 创建无登录权限的 wolpanel 系统用户和组。将 panel.py、rollout.py、walls.py、wechat_bridge.py、wechat.html、mobile.py、mobile.html、software.py、software.html、index.html、mac_list.txt、ClassPowerSetup.exe、release.json、release.pub 部署到 /opt/wolpanel/。程序文件仅管理员可写。
 - 将 deploy/ 下三个 systemd 单元复制到 /etc/systemd/system/。默认使用 /usr/bin/python3，若使用虚拟环境请修改 ExecStart，确保服务账户可访问依赖。
 - 执行以下命令。服务状态、分组变更、壁纸和下发记录保存在 /var/lib/wolpanel/，升级前请备份。
 

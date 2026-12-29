@@ -1,0 +1,120 @@
+"""No real clients, OS inputs or network services are used in these tests."""
+import os
+import re
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+with tempfile.TemporaryDirectory() as temp:
+    os.environ.update(STATE_DIRECTORY=temp,WOL_CONFIG=temp)
+    origin = 'https://mobile.example.org'
+    (Path(temp)/'mobile.origin').write_text(origin)
+    (Path(temp)/'password.hash').write_text('test disabled')
+    import panel as p
+    from software import valid_path, Software
+    b = p.wechat
+    sw = b.software
+    admin = p.app.test_client()
+    phone = b.app.test_client()
+    lan = 'http://'+p.host+':5000'
+    tls = 'https://'+p.host+':5443'
+    opts = dict(base_url=lan, headers={'Origin':lan,'X-Panel':'1'},environ_base={'REMOTE_ADDR':p.macip})
+    mobile = dict(base_url=origin,headers={'Origin':origin,'X-Forwarded-Proto':'https','X-Control':'1'})
+    pc = next(d for d in p.devices.values() if d['name']=='A1')
+    teacher = next(d for d in p.devices.values() if d['name']=='教师机')
+    old = next(d for d in p.devices.values() if d['name']=='A2')
+    ip = p.host.rsplit('.',1)[0]+'.11'
+    mac = pc['macs'][0]
+    p.neigh = lambda i: {ip:mac,p.macip:p.trusted}
+    agent = dict(base_url=tls,environ_base={'REMOTE_ADDR':ip})
+    def post(op='state', **data):
+        return admin.post('/software/api',json=dict(command=op,**data),**opts)
+    def mpost(op='software',**data):
+        return phone.post('/control',json=dict(op=op,**data),**mobile)
+    def beat():
+        return admin.post('/agent',json=dict(macs=[mac],uptime=30,version='1.4.0'),**agent).json
+    def poll(**kw):
+        data=dict(macs=[mac],version='1.4.0',status='controls')
+        return admin.post('/agent/desktop',json={**data,**kw},**agent)
+    assert admin.get('/software',**agent).location=='/login'
+    assert admin.post('/software/api',json={},**agent).status_code==403
+    assert phone.post('/software/api',json={},**mobile).status_code==404
+    assert '所有电脑音量' in admin.get('/software',**opts).text
+    page = phone.get('/',**mobile).text
+    assert 'softwareRole' in page and 'data-cfasync="false"' in page
+    assert mpost(command='state').status_code==403
+    code = mpost('apply',name='老师').json['code']
+    def grant(enabled, scope='all'):
+        text=admin.get('/wechat',**opts).text
+        rev=re.search('data-revision="([0-9a-f]+)"',text)[1]
+        return admin.post('/wechat/access',json=dict(name='老师',code=code,rights=list(p.wechat.mobile.rights),
+            revision=rev,scope=scope,superadmin=enabled),**opts).status_code
+    assert grant(True,'students')==400
+    assert grant(False)==200
+    assert mpost('view').json['superadmin'] is False and mpost(command='state',superadmin=True).status_code==403
+    assert grant(True)==200 and mpost('view').json['superadmin'] is True
+    assert '超级管理员' in admin.get('/wechat',**opts).text
+    assert not beat()
+    version=mpost(command='state').json['revision']
+    assert beat()['action']=='desktop'
+    assert poll(version='1.3.0').status_code==403 and poll(macs=[]).status_code==403
+    assert poll().json['mac']==mac
+    old['beat']=p.now()
+    p.rollout.record(old)['version']='1.3.0'
+    teacher['beat']=p.now()
+    p.rollout.record(teacher)['version']='1.4.0'
+    state=post().json
+    key=next(d['key'] for d in state['rows'] if d['name']=='A1')
+    keys=sorted(d['key'] for d in state['rows'] if d['ready'])
+    assert len(keys)==2 and key in keys
+    assert post('state',focus=key).status_code==200 and poll().json['wait']<250
+    assert post('key',target='all',value='left').status_code==400
+    assert post('key',target=key,value='enter').status_code==400
+    for direction in ('left','right','up','down'):
+        assert post('key',target=key,value=direction).json['count']==1
+        command=poll().json
+        assert command['value']==direction and command['kind']=='key'
+        assert 'id' not in poll().json
+        poll(ack=command['id'],result='ok')
+        assert post().json['done']==1
+    assert post('key',target=key,value='up').status_code==200
+    with patch.object(p,'now',return_value=p.now()+3):
+        assert 'id' not in poll().json
+    assert post().json['failed']
+    assert post('launch',target=key,value='unknown',revision=version).status_code==400
+    assert post('launch',target=key,value='paint',revision=version,path='ignored').status_code==200
+    paint=poll().json
+    assert paint['value']=='paint' and not paint['path']
+    poll(ack=paint['id'],result='ok')
+    for invalid in ('bad',r'C:\Foo\a.bat',r'D:\Apps\..\a.exe',r'\\file\dir\a.exe',
+                    r'D:\Apps\test.exe /x',r'C:\Windows\cmd.exe',r'C:\Tools\cmd.exe'):
+        assert not valid_path(invalid)
+        assert post('configure',revision=version,name='应用',path=invalid).status_code==400
+    path=r'D:\教学软件\打字通.exe'
+    assert mpost(command='configure',revision=version,name='教学软件',path=path).status_code==200
+    assert len(Software(b).catalog)==4
+    apps=post().json
+    item=next(a for a in apps['apps'] if a['path']==path)
+    assert post('launch',target=key,value=item['id'],revision=version).status_code==409
+    assert post('launch',target='students',value=item['id'],revision=apps['revision'],targets=[key]).json['count']==1
+    start=poll().json
+    assert start['path']==path
+    poll(ack=start['id'],result='missing')
+    assert '未找到软件' in post().json['failed'][0]
+    assert post('configure',revision=apps['revision'],remove=True,app=item['id']).status_code==200
+    assert len(Software(b).catalog)==3
+    assert post('volume',value='mute',target='all',targets=[key]).status_code==409
+    assert post('volume',value='75',target='all',targets=keys).status_code==400
+    for level in ('mute','50','100'):
+        assert post('volume',value=level,target='all',targets=keys).json['count']==2
+        job=poll().json
+        assert job['value']==level and job['kind']=='volume'
+        poll(ack=job['id'],result='ok')
+        assert post().json['done']==1
+    assert not sw.queues[old['id']]
+    mkey=next(r['key'] for r in mpost(command='state').json['rows'] if r['name']=='A1')
+    assert mpost(command='key',target=mkey,value='down').status_code==200
+    assert grant(False)==200 and 'id' not in poll().json
+    assert mpost(command='state').status_code==403
+    assert not any(d['job'] for d in p.devices.values())
+    print('PASS: software roles, allowlist, desktop handshake, single arrows, batches, volume, expiry, revocation')

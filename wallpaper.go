@@ -45,6 +45,11 @@ func desktop(c http.Client) {
 		return
 	}
 	dir := filepath.Join(root, "ClassPower")
+	syncWallpaper(c, dir)
+	controlSession(c, dir)
+}
+
+func syncWallpaper(c http.Client, dir string) {
 	marker := filepath.Join(dir, "applied.txt")
 	last, _ := os.ReadFile(marker)
 	resp, err := wallRequest(c, string(last), "check")

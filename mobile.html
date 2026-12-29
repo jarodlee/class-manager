@@ -21,10 +21,12 @@
 <small class="hint">仅在自己的手机上申请。授权绑定当前浏览器，自申请起最长有效期为 {{ lifetime_days }} 天。清除浏览数据后需重新申请。</small></section>
 <section id="pending" hidden><h2 id="applicant"></h2><small>申请编号</small><output id="code"></output>
 <p>请当面向管理员出示此编号，24 小时内有效。审核通过后本页会自动更新。</p><small>重新打开时请使用同一部手机和浏览器。</small></section>
+<nav class="stabs" id="switcher" hidden aria-label="控制功能"><button id="powerTab" aria-pressed="true">电源控制</button><button id="softTab" aria-pressed="false">软件控制</button></nav>
 <div id="ready" hidden><section id="summary"><div class="line"><h2 id="scope"></h2><small id="user"></small></div><p id="stats"></p></section>
 <nav id="groups" aria-label="电脑分组" hidden></nav>
 <section id="batch" hidden><h2 id="batchTitle">整组操作</h2><small>搜索不会缩小批量操作范围。</small><div id="groupActions" class="buttons"></div></section>
 <input id="filter" type="search" placeholder="搜索电脑名称" aria-label="搜索电脑名称"><small id="clock"></small><div id="rows"></div></div>
+<!--software-->
 <button id="leave" class="text full" hidden>解除本机授权</button>
 </main>
 <div id="mask" hidden><div class="box" id="box" role="dialog" aria-modal="true" aria-labelledby="question"><h2 id="question"></h2><p id="detail"></p><div id="names"></div>
@@ -81,6 +83,7 @@ function draw(){
 function render(m){
   model=m;
   for(const state of ['new','pending','ready'])$(state).hidden=m.state!==state;
+  window.softwareRole(m.state==='ready' && m.superadmin===true);
   $('leave').hidden=m.state==='new';$('leave').textContent=m.state==='pending'?'撤回申请':'解除本机授权';
   $('applicant').textContent=(m.name||'')+' · 等待审核';$('code').textContent=m.code||'';
   $('scope').textContent=m.scope||'';$('user').textContent=m.name||'';
@@ -106,7 +109,7 @@ async function refresh(){
   try{
     const m=await api('view');if(id!==generation)return;
     if(Date.now()>notice)show('');render(m)
-  }catch(e){if(id===generation){failure(e);$('ready').hidden=true}}
+  }catch(e){if(id===generation){failure(e);$('ready').hidden=true;window.softwareRole(false)}}
 }
 async function run(fn){
   if(locked)return;locked=true;generation++;show('');
@@ -139,7 +142,7 @@ $('ok').onclick=async()=>{
     const m=await api('confirm',{ticket:submit});show('已提交 '+m.count+' / '+m.total+' 台，请稍后核对实际状态。')
   });refresh()
 };
-$('refresh').onclick=()=>{notice=0;refresh()};$('filter').oninput=draw;
+$('refresh').onclick=()=>{notice=0;refresh();window.reloadSoftware()};$('filter').oninput=draw;
 document.onvisibilitychange=()=>{if(!document.hidden)refresh()};
 window.addEventListener('pageshow',e=>{if(e.persisted){closeBox();refresh()}});
 refresh();setInterval(()=>{if(!document.hidden&&model?.state!=='new')refresh()},6000);

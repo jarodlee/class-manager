@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert response.status_code==200
     html=response.get_data(as_text=True)
     assert ('id="wallsearch"' in html)==(path=='/wallpapers')
-    assert ('id="wallnumber"' in html)==(path not in ('/wallpapers','/wechat'))
+    assert ('id="wallnumber"' in html)==(path not in ('/wallpapers','/wechat','/software'))
  assert not group()
  assert beat('aa:bb:cc:dd:ee:ff').status_code==403 and not group()
  assert beat(mac).status_code==200 and beat(mac).status_code==200 and len(group())==1

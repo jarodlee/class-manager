@@ -1,5 +1,6 @@
 """WeChat Official Account safe-mode callback, isolated from the LAN Flask app."""
 from mobile import Mobile, LIFETIME, LIFETIME_DAYS
+from software import Software
 import base64
 import hashlib
 import hmac
@@ -119,7 +120,9 @@ class Bridge:
         self.app = Flask('wechat_callback', static_folder=None)
         self.app.config['MAX_CONTENT_LENGTH'] = 65536
         self.app.add_url_rule(PATH, view_func=self.callback, methods=['GET', 'POST'])
+        self.software = Software(self)
         self.mobile = Mobile(self, GROUPS, RIGHTS)
+        panel.app.add_url_rule('/software/api', view_func=self.software_api, methods=['POST'])
         panel.app.add_url_rule('/wechat', view_func=self.admin)
         panel.app.add_url_rule('/wechat/access', view_func=self.access, methods=['POST'])
 
@@ -145,6 +148,13 @@ class Bridge:
     def log(db, app, who, detail):
         db.execute('INSERT INTO audit VALUES (?,?,?,?)', (app, int(time.time()), who, detail))
         db.execute('DELETE FROM audit WHERE rowid <= (SELECT rowid FROM audit ORDER BY rowid DESC LIMIT 1 OFFSET 500)')
+
+    def software_api(self):
+        data = request.get_json()
+        name = '内网管理员 · ' + request.remote_addr
+        app = self.mobile.identity if self.mobile.origin else ''
+        with self.panel.lock, closing(self.connect()) as db, db:
+            return self.software.handle(db, name, name, app, data)
 
     def admin(self):
         p, account = self.panel, self.account()
@@ -189,12 +199,17 @@ class Bridge:
                 if not row['scope'] and data.get('code') != row['code']:
                     abort(403)
                 allowed = [r for r in RIGHTS if r in rights]
+                if data.get('superadmin') is True:
+                    if not self.mobile.origin or scope != 'all' or len(allowed) != len(RIGHTS):
+                        abort(400)
+                    allowed.append('superadmin')
                 db.execute("""UPDATE users SET name=?,scope=?,rights=?,changed=?,revision=?,code=''
                              WHERE uid=?""", (name.strip(), scope, ','.join(allowed),
                                                row['changed'] if self.mobile.origin else int(time.time()),
                                                secrets.token_hex(16), uid))
-                detail = '授权给 ' + name.strip() + ' · ' + self.scope_name(scope) + ' · ' + '、'.join(RIGHTS[r] for r in allowed)
+                detail = '授权给 ' + name.strip() + ' · ' + self.scope_name(scope) + ' · ' + '、'.join(RIGHTS.get(r,'超级管理员') for r in allowed)
             self.pending.pop(uid, None)
+            self.software.revoke(uid)
             self.log(db, app, '管理员 · ' + row['name'] + ' #'+uid[:6], detail)
         return jsonify(ok=True)
 

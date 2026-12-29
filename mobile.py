@@ -28,7 +28,8 @@ class Mobile:
         self.previous = previous.read_text().strip() if previous.exists() else ''
         self.origin = origin
         self.identity = 'browser@' + origin
-        self.template = Path(__file__).with_name('mobile.html').read_text()
+        self.template = Path(__file__).with_name('mobile.html').read_text().replace(
+            '<!--software-->', Path(__file__).with_name('software.html').read_text())
         bridge.app.add_url_rule('/', 'mobile', self.page)
         bridge.app.add_url_rule('/control', 'control', self.api, methods=['POST'])
         bridge.app.before_request(self.guard)
@@ -61,7 +62,7 @@ class Mobile:
 
     def page(self):
         nonce = secrets.token_hex(16)
-        res = self.bridge.app.make_response(render_template_string(self.template, nonce=nonce, lifetime_days=LIFETIME_DAYS))
+        res = self.bridge.app.make_response(render_template_string(self.template, nonce=nonce, handheld=True, lifetime_days=LIFETIME_DAYS))
         res.headers['Content-Security-Policy'] = (
             f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
             "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
@@ -108,11 +109,13 @@ class Mobile:
             if row and row['changed'] <= now - (LIFETIME if row['scope'] else 86400):
                 db.execute('DELETE FROM users WHERE uid=?', (uid,))
                 b.pending.pop(uid, None)
+                b.software.revoke(uid)
                 row = None
             if op == 'leave':
                 if row:
                     db.execute('DELETE FROM users WHERE uid=?', (uid,))
                     b.pending.pop(uid, None)
+                    b.software.revoke(uid)
                     b.log(db, self.identity, row['name']+' #'+uid[:6], '解除浏览器绑定')
                 res = jsonify(state='new')
                 res.delete_cookie(COOKIE, secure=True, httponly=True, samesite='Strict', path='/')
@@ -132,6 +135,12 @@ class Mobile:
     def authorized(self, db, row, data):
         b, p = self.bridge, self.bridge.panel
         uid, rights, scope = row['uid'], row['rights'].split(','), row['scope']
+        admin = scope=='all' and 'superadmin' in rights and all(r in rights for r in self.rights)
+        if data.get('op') == 'software':
+            if not admin:
+                abort(403)
+            return b.software.handle(db, uid, row['name']+' #'+uid[:6], self.identity, data)
+        rights = [r for r in rights if r in self.rights]
         p.last_view = p.now()
         unrestricted = scope == 'all'
         grouped = unrestricted or scope in self.groups
@@ -154,7 +163,7 @@ class Mobile:
                     item.update(online=p.online(d), managed=p.managed(d),
                                 busy=bool(d['job'] or p.rollout.busy(d)), note=d['note'])
                 items.append(item)
-            return jsonify(state='ready', name=row['name'], scope=b.scope_name(scope),
+            return jsonify(state='ready', name=row['name'], scope=b.scope_name(scope), superadmin=admin,
                            groups=self.groups if unrestricted else None,
                            grouped=grouped, rights=rights, rows=items, fresh=p.now()-p.checked_at < 25)
         if op == 'cancel':

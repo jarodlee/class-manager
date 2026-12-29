@@ -45,8 +45,8 @@ for n,m in sorted(lines):
                     seen=-1000,beat=-1000,ip='',note='',job=None,uptime=0)
 
 seat_ips=set(hints.values())
-pages={'/':'students','/teachers':'teachers','/ungrouped':'ungrouped','/wallpapers':'library','/wechat':'wechat'}
-labels={'students':'学生电脑','teachers':'教师电脑','ungrouped':'未分组','library':'壁纸库'}
+pages={'/':'students','/teachers':'teachers','/ungrouped':'ungrouped','/wallpapers':'library','/wechat':'wechat','/software':'software'}
+labels={'students':'学生电脑','teachers':'教师电脑','ungrouped':'未分组','library':'壁纸库','software':'软件控制'}
 enrollment=Path(os.environ.get('STATE_DIRECTORY','/var/lib/wolpanel'))/'enrolled.json'
 newcomers=json.loads(enrollment.read_text()) if enrollment.exists() else {}
 
@@ -244,6 +244,7 @@ def edit_enrollment():
         d['name']=name
         return jsonify(ok=True)
 
+@app.get('/software')
 @app.get('/wallpapers')
 @app.get('/ungrouped')
 @app.get('/teachers')
@@ -251,7 +252,7 @@ def edit_enrollment():
 def index():
     global last_view
     group=pages[request.path]
-    if group!='library':last_view=now()
+    if group not in ('library','software'):last_view=now()
     return render_template('index.html',local=request.local_mac,group=group,
                            label=labels[group],release=rollout.version)
 
@@ -357,6 +358,9 @@ def desktop():
     if mac not in owners or mac not in data.get('macs',[]):abort(403)
     d=devices[owners[mac]]
     if d['disabled']:abort(403)
+    if not isinstance(data.get('macs'),list):abort(403)
+    if data.get('status')=='controls':
+        with lock:return wechat.software.poll(d,data,mac)
     return walls.desktop(d,data)
 
 @app.post('/agent')
@@ -388,7 +392,7 @@ def agent():
                 return jsonify(id=j['id'],action=j['action'],mac=mac)
             if data.get('ack')==j['id'] and data.get('result')!='accepted':
                 d.update(job=None,note='系统拒绝操作')
-        return jsonify(walls.command(d,mac) if not d['job'] else {})
+        return jsonify(wechat.software.desktop_request(d,mac) if not d['job'] else {})
 
 wechat=Bridge(sys.modules[__name__])
 
