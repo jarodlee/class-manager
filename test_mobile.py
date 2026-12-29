@@ -78,6 +78,38 @@ with tempfile.TemporaryDirectory() as temp:
     second = next(d for d in p.devices.values() if d['name']=='A2')
     second['beat']=p.now()
     assert call('confirm',ticket=ticket).status_code==409 and not a['job']
+    # Full browser access is opt-in and never inferred from a client-supplied target.
+    assert call('prepare',key='teachers',action='shutdown').status_code==403
+    assert grant(scope='all',rights=['status'])==200
+    assert 'value="all" selected' in home()
+    assert call('prepare',key='all',action='wake').status_code==403
+    assert grant(scope='all',rights=['status','wake','shutdown','restart'])==200
+    p.enroll('192.0.2.222','02:00:00:00:11:22','1.3.0')
+    view = call('view').json
+    assert view['scope']=='全部电脑' and view['grouped']
+    assert set(view['groups'])=={'students','teachers','ungrouped'}
+    assert len(view['rows'])==sum(not d['disabled'] for d in p.devices.values())
+    assert set(row['group'] for row in view['rows'])==set(view['groups'])
+    assert call('prepare',key='bogus',action='restart').status_code==403
+    teacher = next(d for d in p.group_devices('teachers').values() if not d['disabled'])
+    teacher['beat']=p.now()
+    new = p.devices['020000001122']
+    new['beat']=p.now()
+    assert call('prepare',key='ungrouped',action='shutdown').json['names']==[new['name']]
+    assert call('prepare',key='teachers',action='restart').json['names']==[teacher['name']]
+    assert set(call('prepare',key='students',action='shutdown').json['names'])=={'A1','A2'}
+    all_batch = call('prepare',key='all',action='shutdown').json
+    assert set(all_batch['names'])=={'A1','A2',new['name'],teacher['name']}
+    assert not any(d['job'] for d in p.devices.values())
+    planned = call('prepare',key='teachers',action='restart').json
+    p.newcomers[new['id']]['group']='teachers'
+    assert call('confirm',ticket=planned['ticket']).status_code==409
+    assert call('view').json['rows'][-1]['group']=='teachers'
+    ticket = call('prepare',key='all',action='shutdown').json['ticket']
+    assert grant()==200
+    assert call('confirm',ticket=ticket).status_code==409
+    assert all('group' not in d for d in call('view').json['rows'])
+    assert call('prepare',key='teachers',action='wake').status_code==403
     assert grant(scope=a['id'],rights=['restart'])==200
     assert call('prepare',key='all',action='restart').status_code==403
     ticket = call('prepare',key=key,action='restart').json['ticket']

@@ -181,7 +181,7 @@ class Bridge:
             else:
                 name, scope, rights = (data.get(k) for k in ('name', 'scope', 'rights'))
                 if not (isinstance(name, str) and 1 <= len(name.strip()) <= 24 and name.isprintable()
-                        and isinstance(scope, str) and (scope in GROUPS or
+                        and isinstance(scope, str) and (scope in GROUPS or (self.mobile.origin and scope == 'all') or
                             (scope in p.devices and not p.devices[scope]['disabled']))
                         and isinstance(rights, list) and rights
                         and all(isinstance(r, str) and r in RIGHTS for r in rights)):
@@ -199,6 +199,8 @@ class Bridge:
         return jsonify(ok=True)
 
     def scope_name(self, scope):
+        if self.mobile.origin and scope == 'all':
+            return '全部电脑'
         return GROUPS.get(scope) or self.panel.devices.get(scope, {}).get('name', '设备已移除')
 
     def callback(self):

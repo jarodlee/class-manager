@@ -133,8 +133,14 @@ class Mobile:
         b, p = self.bridge, self.bridge.panel
         uid, rights, scope = row['uid'], row['rights'].split(','), row['scope']
         p.last_view = p.now()
-        grouped = scope in self.groups
-        rows = p.group_devices(scope) if grouped else {scope: p.devices.get(scope)}
+        unrestricted = scope == 'all'
+        grouped = unrestricted or scope in self.groups
+        if unrestricted:
+            rows = p.devices
+        elif grouped:
+            rows = p.group_devices(scope)
+        else:
+            rows = {scope: p.devices.get(scope)}
         devices = {self.digest(uid+d['id'])[:24]: d for d in rows.values() if d and not d['disabled']}
         op = data.get('op')
         if op == 'view':
@@ -142,11 +148,14 @@ class Mobile:
             for key, d in devices.items():
                 p.refresh(d)
                 item = dict(key=key, name=d['name'])
+                if unrestricted:
+                    item['group'] = p.membership(d)
                 if 'status' in rights:
                     item.update(online=p.online(d), managed=p.managed(d),
                                 busy=bool(d['job'] or p.rollout.busy(d)), note=d['note'])
                 items.append(item)
             return jsonify(state='ready', name=row['name'], scope=b.scope_name(scope),
+                           groups=self.groups if unrestricted else None,
                            grouped=grouped, rights=rights, rows=items, fresh=p.now()-p.checked_at < 25)
         if op == 'cancel':
             b.pending.pop(uid, None)
@@ -165,15 +174,19 @@ class Mobile:
             abort(403)
         if key == 'all' and grouped:
             selected = list(devices.values())
+            title = b.scope_name(scope)
+        elif unrestricted and isinstance(key, str) and key in self.groups:
+            selected = [d for d in devices.values() if p.membership(d) == key]
+            title = self.groups[key]
         elif isinstance(key, str) and key in devices:
             selected = [devices[key]]
+            title = selected[0]['name']
         else:
             abort(403)
         targets = p.power_targets(action, selected)
         snapshot = sorted((d['id'], d['name']) for d in targets)
         if not snapshot:
             return jsonify(error='没有可执行的电脑。请核对在线状态、客户端和正在进行的任务。'), 409
-        title = b.scope_name(scope) if key == 'all' else selected[0]['name']
         desc = self.rights[action] + ' · ' + title
         who = row['name'] + ' #' + uid[:6]
         if op == 'prepare':
