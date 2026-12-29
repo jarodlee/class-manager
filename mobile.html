@@ -41,7 +41,7 @@ header{gap:4px}header h1{font-size:clamp(16px,4.55vw,24px);letter-spacing:0;line
 <!--software-->
 <button id="leave" class="text full" hidden>解除本机授权</button>
 </main>
-<footer class="copyright"><span>© {{copyright_year()}} {{brand.owner}} 版权所有</span>{% if brand.email %}<span>联系邮箱 <a href="mailto:{{brand.email}}">{{brand.email}}</a></span>{% endif %}</footer>
+<footer class="copyright"><span>© {{copyright_year()}} {{brand.owner}} 版权所有</span>{% if brand.email %}<!--email_off--><span>联系邮箱 <a href="mailto:{{brand.email}}">{{brand.email}}</a></span><!--/email_off-->{% endif %}</footer>
 <div id="mask" hidden><div class="box" id="box" role="dialog" aria-modal="true" aria-labelledby="question"><h2 id="question"></h2><p id="detail"></p><div id="names"></div>
 <div class="buttons"><button id="cancel">取消</button><button id="ok" class="main">确认</button></div></div></div>
 <script data-cfasync="false" nonce="{{nonce}}">
