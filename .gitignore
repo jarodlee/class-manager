@@ -37,3 +37,5 @@ school.png
 routers.json
 screens/
 previous/
+traffic.sqlite*
+edge-brief.json

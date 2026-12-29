@@ -332,14 +332,18 @@ editor.onchange=loadEntry;get('ssave').onclick=()=>configure(false);get('sremove
 root.querySelectorAll('[data-key]').forEach(b=>b.onclick=()=>send('key',b.dataset.key,b.textContent));
 root.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>send('volume',b.dataset.level,b.textContent));
 if(phone){
- const change=on=>{
-  disarm();epoch++;active=on;root.hidden=!on;get('ready').hidden=on;
-  get('softTab').setAttribute('aria-pressed',String(on));get('powerTab').setAttribute('aria-pressed',String(!on));if(on)refresh()
+ let reports=false;
+ const change=tab=>{
+  disarm();epoch++;active=tab==='softTab';reports=tab==='trafficTab';
+  root.hidden=!active;get('ready').hidden=active||reports;
+  for(const id of ['powerTab','softTab','trafficTab'])get(id).setAttribute('aria-pressed',String(id===tab));
+  window.toggleTraffic(reports);if(active)refresh()
  };
- get('powerTab').onclick=()=>change(false);get('softTab').onclick=()=>change(true);
+ for(const id of ['powerTab','softTab','trafficTab'])get(id).onclick=()=>change(id);
  window.softwareRole=allowed=>{
   get('switcher').hidden=!allowed;
   if(!allowed){
+   if(reports){reports=false;window.toggleTraffic(false);get('trafficTab').setAttribute('aria-pressed','false')}
    if(active){epoch++;active=false;root.hidden=true}
    get('powerTab').setAttribute('aria-pressed','true');get('softTab').setAttribute('aria-pressed','false');
    if(state){
@@ -347,7 +351,7 @@ if(phone){
     for(const id of ['sapps','slist','sresult','stargetInfo','spadName','scatalogMsg','snote'])set(id,'');
     get('spath').value='';get('sname').value=''
    }
-  }else get('ready').hidden=active;
+  }else get('ready').hidden=active||reports;
  };
  window.reloadSoftware=refresh;
 }else{

@@ -7,6 +7,14 @@
 - **壁纸库**：多图上传、去重、连续编号、预览、单机或按组下发，用户登录后拉伸应用。
 - **客户端更新**：已接入的兼容版本可接收签名更新，离线电脑下次接入时检查。按版本区分待更新、疑似未安装、更新中和最新状态。
 
+## 访问简报
+
+在内网管理员页面打开「访问简报」，或者在已获超级管理员权限的手机上切换到同名标签。启用 mobile.origin 后，系统统计该域名抵达手机服务的 HTTP 请求。内网、旧域名、边缘缓存命中和仅在 Cloudflare 处拦截的请求不计入。成功读取简报的轮询也不计入。微信授权页保留原有操作审计。
+
+- 可切换近 1 小时、24 小时、7 天。摘要约每 10 秒更新，日志每 3 秒读取最新 100 条。暂停后可查看旧内容，点击「跳到最新」恢复跟随。来源按地址去重，不能据此推断人数。需复核项目包括异常路径、拒绝、限流和服务错误。结合操作审计和边缘日志判断原因。
+- 地址掩码及来源短标识仅用于比对。通过本机回环代理接入时信任代理传来的 CF-Connecting-IP 和 CF-IPCountry，需确保代理覆盖访客提供的同名头。成功识别已审批的浏览器后记录其备注名。请求路径仅保留预设类别，不写入查询参数、Cookie、请求正文和响应内容。
+- 服务状态目录下的 traffic.sqlite 独立保存近 7 天、约 20 万条以内的记录，按写入和查询触发清理。可选的 edge-brief.json 用于导入与当前域名匹配的历史统计快照，单独展示，不参与实时计数。请限制状态目录的访问权限，不要把运行数据放入仓库。
+
 ## 设备卡片（客户端 1.5.0 起）
 
 - 状态查看者可以看到连接管理服务器所用网卡的下载和上传平均速率，约每 8 秒采样。首次采样、网卡切换、旧版和离线时显示横线。计数器为 32 位，采样间隔内传输超过 4 GiB 时会低估速率。
@@ -93,7 +101,7 @@ go test update.go update_test.go
 
 可在配置目录 WOL_CONFIG 中放入 brand.json，使用 title、owner、email 字段分别设置平台名称、版权方和联系邮箱。同目录可放入小尺寸 PNG 校徽 school.png，重启服务后内网和手机端同步生效。站点资料仅保留在部署环境。
 
-- 创建无登录权限的 wolpanel 系统用户和组。将 panel.py、cards.py、device_card.html、rollout.py、walls.py、wechat_bridge.py、wechat.html、mobile.py、mobile.html、software.py、software.html、index.html、mac_list.txt、ClassPowerSetup.exe、release.json、release.pub 部署到 /opt/wolpanel/。程序文件仅管理员可写。
+- 创建无登录权限的 wolpanel 系统用户和组。将 panel.py、traffic.py、traffic.html、cards.py、device_card.html、rollout.py、walls.py、wechat_bridge.py、wechat.html、mobile.py、mobile.html、software.py、software.html、index.html、mac_list.txt、ClassPowerSetup.exe、release.json、release.pub 部署到 /opt/wolpanel/。程序文件仅管理员可写。
 - 将 deploy/ 下三个 systemd 单元复制到 /etc/systemd/system/。默认使用 /usr/bin/python3，若使用虚拟环境请修改 ExecStart，确保服务账户可访问依赖。
 - 执行以下命令。服务状态、分组变更、壁纸和下发记录保存在 /var/lib/wolpanel/，升级前请备份。
 

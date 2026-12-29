@@ -29,7 +29,7 @@ nav [aria-current]{background:#fff;color:#1558a5;box-shadow:0 1px 4px #2036561a}
 .wallline:not(:empty){margin-bottom:8px}
 @media(max-width:600px){ #gallery{padding:12px}#sendwall,#upload{width:100%}#thumbs{grid-template-columns:1fr 1fr}}
 
-nav{width:auto;display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+nav{width:auto;display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
 nav a{padding:10px 4px;white-space:nowrap}
 #thumbs{max-height:none;grid-template-columns:repeat(auto-fill,minmax(min(215px,100%),1fr))}
 #thumbs article{padding:10px;min-width:0}
@@ -46,7 +46,7 @@ nav a{padding:10px 4px;white-space:nowrap}
 .edit{width:100%;margin-top:9px;color:#1558a5}
 #dispatch label{display:block;max-width:100%}
 @media(max-width:600px){nav a{font-size:13px}#dispatch label,#preview,#selectedpic,#target{width:100%} #gallery{padding:13px}}
-@media(max-width:540px){nav{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:700px){nav{grid-template-columns:repeat(4,1fr)}}
 
 .batch{margin:26px 0 0;padding:18px;border:1px solid #d9e1eb;border-radius:15px;background:#fff;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .batch small{display:block;margin-top:4px}
@@ -84,8 +84,11 @@ main{margin-bottom:30px}
 {% else %}
 <main><header><div class="brand">{% if brand.logo %}<img class="school" src="{{brand.logo}}" alt="{{brand.owner}}校徽">{% endif %}<div><h1>{{brand.title}}</h1><small>{% if local %}本机免密{% else %}已登录{% endif %}</small></div></div>
 <div class="line"><a href="/client?v={{release}}">下载 Windows 安装程序 ↓</a>{% if not local %}<button id="logout">退出</button>{% endif %}</div></header>
-<nav aria-label="控制台">{% for item,link,title in [('students','/','学生电脑'),('teachers','/teachers','教师电脑'),('ungrouped','/ungrouped','未分组'),('software','/software','软件控制'),('library','/wallpapers','壁纸库'),('wechat','/wechat','微信授权')] %}<a href="{{link}}" {% if group==item %}aria-current="page"{% endif %}>{{title}}</a>{% endfor %}</nav>
-{% if group=='software' %}
+<nav aria-label="控制台">{% for item,link,title in [('students','/','学生电脑'),('teachers','/teachers','教师电脑'),('ungrouped','/ungrouped','未分组'),('software','/software','软件控制'),('library','/wallpapers','壁纸库'),('wechat','/wechat','微信授权'),('traffic','/traffic','访问简报')] %}<a href="{{link}}" {% if group==item %}aria-current="page"{% endif %}>{{title}}</a>{% endfor %}</nav>
+{% if group=='traffic' %}
+{% include 'traffic.html' %}
+</main>
+{% elif group=='software' %}
 {% include 'software.html' %}
 </main>
 {% elif group=='wechat' %}

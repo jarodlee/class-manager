@@ -6,7 +6,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 repo=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as folder:
     root=Path(folder)
-    for p in [*repo.glob('*.py'),repo/'index.html',repo/'wechat.html',repo/'mobile.html',repo/'software.html',repo/'device_card.html']:
+    for p in [*repo.glob('*.py'),repo/'index.html',repo/'wechat.html',repo/'mobile.html',repo/'software.html',repo/'device_card.html',repo/'traffic.html']:
         shutil.copyfile(p,root/p.name)
     shutil.copyfile(repo/'deploy/mac_list.example',root/'mac_list.txt')
     (root/'password.hash').write_text('test disabled')

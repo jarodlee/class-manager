@@ -35,11 +35,12 @@ header{gap:4px}header h1{font-size:clamp(16px,4.55vw,24px);letter-spacing:0;line
 <small class="hint">仅在自己的手机上申请。授权绑定当前浏览器，自申请起最长有效期为 {{ lifetime_days }} 天。清除浏览数据后需重新申请。</small></section>
 <section id="pending" hidden><h2 id="applicant"></h2><small>申请编号</small><output id="code"></output>
 <p>请当面向管理员出示此编号，24 小时内有效。审核通过后本页会自动更新。</p><small>重新打开时请使用同一部手机和浏览器。</small></section>
-<nav class="stabs" id="switcher" hidden aria-label="控制功能"><button id="powerTab" aria-pressed="true">电源控制</button><button id="softTab" aria-pressed="false">软件控制</button></nav>
+<nav class="stabs" id="switcher" hidden aria-label="控制功能"><button id="powerTab" aria-pressed="true">电源控制</button><button id="softTab" aria-pressed="false">软件控制</button><button id="trafficTab" aria-pressed="false">访问简报</button></nav>
 <div id="ready" hidden><section id="summary"><div class="line"><h2 id="scope"></h2><small id="user"></small></div><p id="stats"></p></section>
 <nav id="groups" aria-label="电脑分组" hidden></nav>
 <section id="batch" hidden><h2 id="batchTitle">整组操作</h2><small>搜索不会缩小批量操作范围。</small><div id="groupActions" class="buttons"></div></section>
 <input id="filter" type="search" placeholder="搜索电脑名称" aria-label="搜索电脑名称"><small id="clock"></small><div id="rows"></div></div>
+<!--traffic-->
 <!--software-->
 <button id="leave" class="text full" hidden>解除本机授权</button>
 </main>
@@ -185,7 +186,7 @@ $('ok').onclick=async()=>{
     const m=await api('confirm',{ticket:submit});show('已提交 '+m.count+' / '+m.total+' 台，请稍后核对实际状态。')
   });refresh()
 };
-$('refresh').onclick=()=>{notice=0;refresh();window.reloadSoftware()};$('filter').oninput=draw;
+$('refresh').onclick=()=>{notice=0;refresh();window.reloadSoftware();window.refreshTraffic()};$('filter').oninput=draw;
 document.onvisibilitychange=()=>{if(!document.hidden)refresh()};
 window.addEventListener('pageshow',e=>{if(e.persisted){closeBox();refresh()}});
 refresh();setInterval(()=>{if(!document.hidden&&model?.state!=='new')refresh()},6000);

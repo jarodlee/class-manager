@@ -46,8 +46,8 @@ for n,m in sorted(lines):
                     seen=-1000,beat=-1000,ip='',note='',job=None,uptime=0)
 
 seat_ips=set(hints.values())
-pages={'/':'students','/teachers':'teachers','/ungrouped':'ungrouped','/wallpapers':'library','/wechat':'wechat','/software':'software'}
-labels={'students':'学生电脑','teachers':'教师电脑','ungrouped':'未分组','library':'壁纸库','software':'软件控制'}
+pages={'/traffic':'traffic','/':'students','/teachers':'teachers','/ungrouped':'ungrouped','/wallpapers':'library','/wechat':'wechat','/software':'software'}
+labels={'traffic':'访问简报','students':'学生电脑','teachers':'教师电脑','ungrouped':'未分组','library':'壁纸库','software':'软件控制'}
 enrollment=Path(os.environ.get('STATE_DIRECTORY','/var/lib/wolpanel'))/'enrolled.json'
 newcomers=json.loads(enrollment.read_text()) if enrollment.exists() else {}
 
@@ -298,6 +298,7 @@ def edit_enrollment():
         d['name']=name
         return jsonify(ok=True)
 
+@app.get('/traffic')
 @app.get('/software')
 @app.get('/wallpapers')
 @app.get('/ungrouped')
@@ -306,9 +307,14 @@ def edit_enrollment():
 def index():
     global last_view
     group=pages[request.path]
-    if group not in ('library','software'):last_view=now()
+    if group not in ('library','software','traffic'):last_view=now()
     return render_template('index.html',local=request.local_mac,group=group,
                            label=labels[group],release=rollout.version)
+
+@app.get('/traffic/data')
+def traffic_data():
+    if not wechat.mobile.origin:abort(404)
+    return wechat.mobile.traffic.report(request.args)
 
 @app.get('/client')
 def client():

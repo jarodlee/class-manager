@@ -6,9 +6,10 @@ import time
 from collections import deque
 from contextlib import closing
 from pathlib import Path
-from flask import abort, jsonify, redirect, request, render_template_string
+from flask import g, abort, jsonify, redirect, request, render_template_string
 
 from cards import OPERATIONS
+from traffic import Traffic, label
 
 COOKIE = '__Host-ClassControl'
 LIFETIME_DAYS = 366
@@ -30,11 +31,15 @@ class Mobile:
         self.previous = previous.read_text().strip() if previous.exists() else ''
         self.origin = origin
         self.identity = 'browser@' + origin
+        self.traffic = Traffic(bridge.panel.enrollment.parent, origin)
         self.template = Path(__file__).with_name('mobile.html').read_text().replace(
             '<!--software-->', Path(__file__).with_name('software.html').read_text()).replace(
-            '<!--device-card-->', Path(__file__).with_name('device_card.html').read_text())
+            '<!--device-card-->', Path(__file__).with_name('device_card.html').read_text()).replace(
+            '<!--traffic-->', Path(__file__).with_name('traffic.html').read_text())
         bridge.app.add_url_rule('/', 'mobile', self.page)
         bridge.app.add_url_rule('/control', 'control', self.api, methods=['POST'])
+        bridge.app.before_request(self.traffic.begin)
+        bridge.app.after_request(self.traffic.record)
         bridge.app.before_request(self.guard)
         bridge.app.after_request(self.headers)
 
@@ -104,6 +109,7 @@ class Mobile:
         b, data = self.bridge, request.get_json()
         if not isinstance(data, dict):
             abort(400)
+        g.traffic_op = label(data)
         op = data.get('op')
         uid = self.digest(request.cookies.get(COOKIE, ''))
         now = int(time.time())
@@ -114,6 +120,8 @@ class Mobile:
                 b.pending.pop(uid, None)
                 b.software.revoke(uid)
                 row = None
+            if row and row['scope']:
+                g.traffic_actor = row['name']
             if op == 'leave':
                 if row:
                     db.execute('DELETE FROM users WHERE uid=?', (uid,))
@@ -133,12 +141,22 @@ class Mobile:
                 if op != 'view':
                     abort(403)
                 return jsonify(state='pending', code=row['code'], name=row['name'])
-            return self.authorized(db, row, data)
+            if op != 'traffic':
+                return self.authorized(db, row, data)
+            if not self.is_admin(row):
+                abort(403)
+            g.reading_report = True
+        # Reporting uses its own database and never holds the classroom lock.
+        return self.traffic.report(data)
+
+    def is_admin(self, row):
+        rights = row['rights'].split(',')
+        return row['scope']=='all' and 'superadmin' in rights and all(r in rights for r in self.rights)
 
     def authorized(self, db, row, data):
         b, p = self.bridge, self.bridge.panel
         uid, rights, scope = row['uid'], row['rights'].split(','), row['scope']
-        admin = scope=='all' and 'superadmin' in rights and all(r in rights for r in self.rights)
+        admin = self.is_admin(row)
         if data.get('op') == 'renameRouter':
             if not admin:
                 abort(403)
