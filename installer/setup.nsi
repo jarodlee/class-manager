@@ -16,10 +16,10 @@ InstallDir "$PROGRAMFILES\ClassPower"
 SetCompressor /SOLID lzma
 ShowInstDetails nevershow
 AutoCloseWindow true
-VIProductVersion "1.4.1.0"
+VIProductVersion "1.5.0.0"
 VIAddVersionKey "ProductName" "机房电源客户端"
 VIAddVersionKey "FileDescription" "机房电源客户端安装程序"
-VIAddVersionKey "FileVersion" "1.4.1"
+VIAddVersionKey "FileVersion" "1.5.0"
 VIAddVersionKey "LegalCopyright" "Class Manager"
 Page instfiles
 UninstPage uninstConfirm
@@ -87,7 +87,7 @@ Section "Install"
  !insertmacro TaskCmd '/End /TN "ClassPower-LAN"'
  Sleep 1500
  Delete "$INSTDIR\ClassPower.old"
- Delete "$INSTDIR\started-1.4.1.txt"
+ Delete "$INSTDIR\started-1.5.0.txt"
  StrCpy $Step "替换客户端"
  StrCpy $Status "E02"
  StrCpy $Detail "请检查旧客户端是否仍在运行或安装目录被占用。"
@@ -117,17 +117,17 @@ Section "Install"
  StrCpy $2 30
  poll:
  Sleep 500
- IfFileExists "$INSTDIR\started-1.4.1.txt" started
+ IfFileExists "$INSTDIR\started-1.5.0.txt" started
  IntOp $2 $2 - 1
  IntCmp $2 0 rollback rollback poll
  started:
- Delete "$INSTDIR\started-1.4.1.txt"
+ Delete "$INSTDIR\started-1.5.0.txt"
  Delete "$INSTDIR\ClassPower-Desktop.xml"
  Delete "$INSTDIR\ClassPower-LAN.xml"
  Delete "$INSTDIR\ClassPower-Update.xml"
  WriteUninstaller "$INSTDIR\Uninstall.exe"
  WriteRegStr HKLM "${KEY}" "DisplayName" "机房电源客户端"
- WriteRegStr HKLM "${KEY}" "DisplayVersion" "1.4.1"
+ WriteRegStr HKLM "${KEY}" "DisplayVersion" "1.5.0"
  WriteRegStr HKLM "${KEY}" "InstallLocation" "$INSTDIR"
  WriteRegStr HKLM "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
  WriteRegStr HKLM "${KEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
@@ -155,7 +155,7 @@ Section "Install"
  failed:
  Delete "$INSTDIR\ClassPower.new"
  FileOpen $3 "$INSTDIR\install-error.txt" w
- FileWriteUTF16LE /BOM $3 "1.4.1 $Step [$Status] $Detail$\r$\n"
+ FileWriteUTF16LE /BOM $3 "1.5.0 $Step [$Status] $Detail$\r$\n"
  FileClose $3
  MessageBox MB_ICONSTOP|MB_OK "安装失败：$Step [$Status]$\r$\n$Detail$\r$\n记录：$INSTDIR\install-error.txt" /SD IDOK
  SetErrorLevel 1

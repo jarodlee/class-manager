@@ -1,0 +1,126 @@
+"""Synthetic desktop and browser requests. No actual screenshot or command is issued."""
+import base64
+import hashlib
+import io
+import os
+import re
+import secrets
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+from PIL import Image
+
+with tempfile.TemporaryDirectory() as tmp:
+    os.environ.update(STATE_DIRECTORY=tmp, WOL_CONFIG=tmp)
+    origin='https://mobile.example.org'
+    (Path(tmp)/'mobile.origin').write_text(origin)
+    (Path(tmp)/'password.hash').write_text('test disabled')
+    import panel as p
+    from cards import Cards
+    from wechat_bridge import RIGHTS
+    d=next(x for x in p.devices.values() if x['name']=='A1')
+    key,mac=d['id'],d['macs'][0]
+    lan,tls='http://'+p.host+':5000','https://'+p.host+':5443'
+    ip=p.host.rsplit('.',1)[0]+'.11'
+    p.neigh=lambda i:{ip:mac,p.macip:p.trusted}
+    panel=p.app.test_client()
+    phone=p.wechat.app.test_client()
+    opts=dict(base_url=lan,headers={'Origin':lan,'X-Panel':'1'},environ_base={'REMOTE_ADDR':p.macip})
+    agent=dict(base_url=tls,environ_base={'REMOTE_ADDR':ip})
+    token=secrets.token_hex(32)
+    proof=hashlib.sha256(('desktop:'+token).encode()).hexdigest()
+    header='X-ClassPower-Identity'
+    def mobile(op,**data):
+        return phone.post('/control',base_url=origin,headers={'Origin':origin,'X-Forwarded-Proto':'https',
+            'X-Control':'1'},json=dict(op=op,**data))
+    def command(op,device=key):
+        return panel.post('/software/api',json=dict(command=op,key=device),**opts)
+    def beat(rates=None,version='1.5.0'):
+        return panel.post('/agent',json=dict(macs=[mac],uptime=15,version=version,rates=rates),
+                          headers={header:token},**agent).json
+    def desktop(status='controls',cred=proof,**data):
+        return panel.post('/agent/desktop',json=dict(macs=[mac],version='1.5.0',status=status,**data),
+                          headers={header:cred},**agent)
+    def begin():
+        d['shot_after']=0
+        assert command('shot').status_code==200
+        assert command('shot').status_code==409
+        assert desktop(cred='0'*64).status_code==403
+        job=desktop().json
+        assert job['kind']=='snapshot' and desktop().status_code==204
+        return job['id']
+    def jpeg(color):
+        buf=io.BytesIO()
+        Image.new('RGB',(960,540),color).save(buf,'JPEG')
+        return base64.b64encode(buf.getvalue()).decode()
+
+    assert 'deviceCard' in panel.get('/',**opts).text
+    assert command('shot','all').status_code==404
+    assert command('shot').status_code==409
+    beat([True,1],'1.4.1')
+    assert p.cards.metadata(d,False)=={'rates':None} and command('shot').status_code==409
+    beat([0,987])
+    info=next(r for r in panel.get('/state',**opts).json['rows'] if r['id']==key)
+    assert info['rates']==[0,987] and info['shot']['enabled']
+    assert desktop('snapshot',id='bad').status_code==409
+    assert command('shot').status_code==200 and beat()['action']=='desktop'
+    job=desktop().json['id']
+    assert desktop('snapshot',id=job,result='cancelled').status_code==200
+    assert command('thumbnail').status_code==404 and command('shot').status_code==409
+    job=begin()
+    assert desktop('snapshot',id='bad',result='ok').status_code==409
+    assert desktop('snapshot',id=job,result='ok',jpeg=jpeg('white')).status_code==200
+    assert desktop('snapshot',id=job,result='ok').status_code==409
+    path=p.cards.path(d)
+    previous=path.read_bytes()
+    im=Image.open(io.BytesIO(previous))
+    assert im.getpixel((1,1))[0]<80 and im.getpixel((400,100))[0]>220
+    assert p.cards.metadata(d,True)['shot']['time']
+    thumb=command('thumbnail').json
+    assert Image.open(io.BytesIO(base64.b64decode(thumb['jpeg']))).width==420
+    for result in ['cancelled','unavailable','ok']:
+        job=begin()
+        assert desktop('snapshot',id=job,result=result,jpeg='bad').status_code==(400 if result=='ok' else 200)
+        assert path.read_bytes()==previous
+    job=begin()
+    with patch.object(p,'now',return_value=p.now()+17):
+        assert desktop('snapshot',id=job,result='ok',jpeg=jpeg('red')).status_code==409
+    assert path.read_bytes()==previous
+    job=begin()
+    assert desktop('snapshot',id=job,result='ok',jpeg=jpeg('blue')).status_code==200
+    assert previous!=path.read_bytes() and list(path.parent.iterdir())==[path]
+    p.cards=Cards(p)
+    d['beat']=-1000
+    assert p.cards.metadata(d,True)['rates'] is None
+    assert base64.b64decode(command('picture').json['jpeg'])==path.read_bytes()
+
+    code=mobile('apply',name='老师').json['code']
+    def grant(flag):
+        rev=re.search('data-revision="([0-9a-f]+)"',panel.get('/wechat',**opts).text)[1]
+        assert panel.post('/wechat/access',json=dict(name='老师',code=code,rights=list(RIGHTS),
+            revision=rev,scope='all',superadmin=flag),**opts).status_code==200
+    grant(False)
+    row=next(x for x in mobile('view').json['rows'] if x['name']=='A1')
+    assert 'shot' not in row
+    for op in ('shot','thumbnail','picture'):
+        assert mobile(op,key=row['key']).status_code==403
+    grant(True)
+    assert mobile('picture',key=key).status_code==404
+    assert mobile('picture',key=row['key']).status_code==200
+    beat()
+    d['shot_after']=0
+    assert mobile('shot',key=row['key']).status_code==200
+    job=desktop().json['id']
+    grant(False)
+    assert desktop('snapshot',id=job,result='ok',jpeg=jpeg('red')).status_code==409
+    print('PASS: rates, single-device screenshot, expiry, cancellation, overwrite, restart, role revocation')
+
+    r=p.rollout
+    prior=dict(r.release,version='1.4.1')
+    with patch.dict(r.packages,{'1.4.1':(prior,Path('ClassPowerSetup.exe'))}):
+        r.record(d).update(target='1.4.1',status='等待接入')
+        ticket=beat(version='1.3.0')
+        assert ticket['release']==prior
+        assert panel.get('/agent/package',headers={'X-Update-ID':ticket['id']},**agent).status_code==200
+        assert not beat(version='1.4.1') and not r.busy(d) and not r.record(d).get('target')
+    print('PASS: preserve queued previous version without automatic migration')

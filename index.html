@@ -183,6 +183,7 @@ $('files').onchange=async()=>{
 <div class="actions"><button disabled id="shutdownAll">全部关机</button><button disabled id="restartAll">全部重启</button></div>
 </footer></main>
 <dialog id="confirm"><h2 id="title"></h2><p id="message"></p><div class="actions"><button id="cancel" autofocus>取消</button><button class="primary" id="ok">确认</button></div></dialog><div id="toast" role="status" hidden></div>
+{% include 'device_card.html' %}
 <script>
 const $=id=>document.getElementById(id),dlg=$('confirm'),labels={wake:'唤醒',restart:'重启',shutdown:'关机'};
 let release="",data=[],selected,timer,pending=false,healthy=false;
@@ -283,6 +284,10 @@ function draw(){
  el.querySelector('small').textContent=(d.routed?'路由接入 · 不支持远程开机 · ':'')+d.macs.join(' / ').toUpperCase()+' · '+clientLabel(d);
  el.querySelector('p').textContent=d.note||(d.routed?'路由器 '+d.last_ip:'')||(d.ip?d.ip+' · '+(d.managed?'系统已响应':'网络已响应'):'')||(d.disabled?'已排除':d.last_ip?'最近地址 '+d.last_ip:'等待网络响应');
  el.querySelector('.wallline').textContent=d.wall?'壁纸 #'+d.wall.number+' · '+d.wall.status+' · '+d.wall.name:'';
+ window.deviceCard(el,d,async command=>{
+   const r=await post('/software/api',{command,key:d.id});
+   if(!r.ok)throw Error();return r.json()
+ },update,info,!healthy||pending);
  el.querySelectorAll('.actions button').forEach((b,i)=>{b.disabled=!healthy||pending||d.disabled||d.busy||(i===0?d.online||d.routed:!d.managed);b.title=i&&!d.managed?'需接入 Windows 客户端':''})
  }
  if(wallGroup==='teachers')teacherLayout();

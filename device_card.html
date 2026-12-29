@@ -1,0 +1,86 @@
+<style nonce="{{nonce}}">
+.deviceInfo{margin:10px 0 12px;color:#526982;font-size:13px;font-variant-numeric:tabular-nums}
+.deviceInfo .rates,.deviceInfo .snapLine,#snapDialog header{display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap}
+.deviceInfo .rates{background:#f2f6fb;border-radius:8px;padding:7px 9px;color:#355371}
+.deviceInfo .snapLine{margin-top:8px}
+.deviceInfo .snapLine button{padding:5px 14px;min-height:37px;font-size:14px}
+.deviceInfo .snapLine button:enabled{color:#155bb2;border-color:#bfd5ef}
+.deviceInfo .preview{display:block;padding:0;overflow:hidden;margin:9px 0 4px;width:100%;border:1px solid #dbe5ee;background:#eef3f9;cursor:zoom-in}
+.deviceInfo .preview img{width:100%;display:block;max-height:220px;object-fit:contain}
+.deviceInfo time{font-size:12px;display:block;text-align:center}
+#snapDialog{width:min(96vw,1320px);max-height:94vh;padding:12px;background:white;border:0;border-radius:14px;color:#183653}
+#snapDialog::backdrop{background:#122238b8}
+#snapDialog header{margin:0 0 10px;font-size:14px}
+#snapDialog img{width:100%;max-height:76vh;object-fit:contain;display:block}
+</style>
+<dialog id="snapDialog"><header><strong></strong><button type="button">关闭</button></header><img alt="最新主屏截图"></dialog>
+<script data-cfasync="false" nonce="{{nonce}}">
+(()=>{
+ const box=document.getElementById('snapDialog'),full=box.querySelector('img'),cache=new Map(),waiting=new Set();
+ let generation=0,viewer=0;
+ box.querySelector('button').onclick=()=>box.close();
+ box.onclose=()=>{viewer++;full.removeAttribute('src')};
+ window.clearDeviceCards=()=>{
+   generation++;viewer++;cache.clear();waiting.clear();if(box.open)box.close();
+   document.querySelectorAll('.deviceInfo').forEach(el=>el.remove())
+ };
+ function rate(n){
+   if(!Number.isFinite(n))return '—';
+   let i=0;while(n>=1024&&i<3){n/=1024;i++}
+   return n.toFixed(i&&n<100?1:0)+' '+['B/s','KB/s','MB/s','GB/s'][i]
+ }
+ function make(tag,cls,value){
+   const node=document.createElement(tag);node.className=cls;
+   if(value!==undefined)node.textContent=value;
+   return node
+ }
+ function thumbnail(key,revision,send){
+   const item=cache.get(key);
+   if(item?.revision===revision)return item.request;
+   const request=send('thumbnail').catch(e=>{if(cache.get(key)?.request===request)cache.delete(key);throw e});
+   cache.set(key,{revision,request});return request
+ }
+ window.deviceCard=(el,d,send,refresh,notify,blocked=false)=>{
+   const key=d.key||d.id,gen=generation,s=d.shot;
+   let section=el.querySelector('.deviceInfo');
+   if(!section){
+     section=make('div','deviceInfo');el.insertBefore(section,el.querySelector('.actions'))
+   }
+   const rates=make('div','rates');
+   rates.append(make('div','','↓ '+rate(d.rates?.[0])),make('div','','↑ '+rate(d.rates?.[1])));
+   rates.title='下载 / 上传 · 最近一次采样的平均速率';rates.setAttribute('aria-label',rates.title);
+   section.replaceChildren(rates);
+   if(!s)return;
+   const row=make('div','snapLine'),button=make('button','','截图');
+   button.type='button';button.disabled=blocked||!s.enabled||waiting.has(key);
+   button.title='请求单次主屏截图，电脑端有 5 秒可取消';
+   button.onclick=async()=>{
+     if(waiting.has(key))return;
+     waiting.add(key);button.disabled=true;
+     try{await send('shot');if(gen===generation)notify(d.name+' · 已请求截图，电脑端可在 5 秒内取消')}
+     catch{notify('截图请求未确认，请稍后检查设备状态')}
+     finally{waiting.delete(key);if(gen===generation)refresh()}
+   };
+   row.append(make('div','',s.status),button);section.append(row);
+   if(!s.revision)return;
+   const preview=make('button','preview'),image=make('img','');
+   preview.type='button';image.alt=d.name+' · 点击查看截图';preview.append(image);
+   const time=make('time','','截图于 '+s.time);
+   section.append(preview,time);
+   thumbnail(key,s.revision,send).then(r=>{
+     if(gen===generation&&r.revision===s.revision&&r.jpeg)image.src='data:image/jpeg;base64,'+r.jpeg
+   }).catch(()=>{image.alt='预览加载失败，点击重试'});
+   preview.onclick=async()=>{
+     const id=++viewer;
+     try{
+       const r=await send('picture');
+       if(gen!==generation||id!==viewer)return;
+       if(!r.jpeg||r.revision!==s.revision){refresh();return}
+       full.src='data:image/jpeg;base64,'+r.jpeg;
+       box.querySelector('strong').textContent=d.name+' · '+s.time;
+       box.showModal()
+     }catch{notify('无法查看截图，请刷新后重试')}
+   }
+ }
+})();
+</script>

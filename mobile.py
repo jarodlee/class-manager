@@ -8,6 +8,8 @@ from contextlib import closing
 from pathlib import Path
 from flask import abort, jsonify, redirect, request, render_template_string
 
+from cards import OPERATIONS
+
 COOKIE = '__Host-ClassControl'
 LIFETIME_DAYS = 366
 LIFETIME = LIFETIME_DAYS * 86400
@@ -29,7 +31,8 @@ class Mobile:
         self.origin = origin
         self.identity = 'browser@' + origin
         self.template = Path(__file__).with_name('mobile.html').read_text().replace(
-            '<!--software-->', Path(__file__).with_name('software.html').read_text())
+            '<!--software-->', Path(__file__).with_name('software.html').read_text()).replace(
+            '<!--device-card-->', Path(__file__).with_name('device_card.html').read_text())
         bridge.app.add_url_rule('/', 'mobile', self.page)
         bridge.app.add_url_rule('/control', 'control', self.api, methods=['POST'])
         bridge.app.before_request(self.guard)
@@ -152,6 +155,10 @@ class Mobile:
             rows = {scope: p.devices.get(scope)}
         devices = {self.digest(uid+d['id'])[:24]: d for d in rows.values() if d and not d['disabled']}
         op = data.get('op')
+        if op in OPERATIONS:
+            if not admin:
+                abort(403)
+            return p.cards.command(db, devices, data, op, uid, row['name']+' #'+uid[:6], self.identity)
         if op == 'view':
             items = []
             # Authorized teacher views get only the router number, never its IP or MAC.
@@ -167,6 +174,7 @@ class Mobile:
                 if unrestricted:
                     item['group'] = p.membership(d)
                 if 'status' in rights:
+                    item.update(p.cards.metadata(d, admin))
                     item.update(online=p.online(d), managed=p.managed(d),
                                 busy=bool(d['job'] or p.rollout.busy(d)), note=d['note'])
                 items.append(item)

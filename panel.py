@@ -3,6 +3,7 @@ import walls
 import sys
 from wechat_bridge import Bridge
 import rollout
+from cards import Cards
 from flask import Flask,request,session,abort,redirect,render_template,jsonify,send_file
 from cheroot.wsgi import Server
 from cheroot.ssl.builtin import BuiltinSSLAdapter
@@ -198,7 +199,7 @@ def guard():
     secure=request.is_secure
     if request.host!=host+(':5443' if secure else ':5000'):abort(403)
     ip=request.remote_addr
-    if request.path!='/walls/upload' and request.method=='POST' and (request.content_length is None or request.content_length>8192):abort(413)
+    if request.path!='/walls/upload' and request.method=='POST' and (request.content_length is None or request.content_length>(1048576 if request.path=="/agent/desktop" else 8192)):abort(413)
     if request.path=='/favicon.ico':return '',204
     if request.path in ('/agent','/agent/package','/agent/desktop'):
         if not secure or not ip.startswith(prefix):abort(403)
@@ -323,6 +324,7 @@ def state():
         for d in group_devices(group).values():
             refresh(d)
             rows.append(dict(routed=d.get('routed',False),enrolled=d['id'] in newcomers,last_ip=newcomers.get(d['id'],{}).get('ip',''),id=d['id'],name=d['name'],macs=d['macs'],ip=d['ip'] if online(d) else '',disabled=d['disabled'],online=online(d),managed=managed(d),note=d['note'],busy=bool(d['job']) or rollout.busy(d),version=rollout.record(d).get('version',''),update=rollout.status(d),wall=walls.report(d)))
+            rows[-1].update(cards.metadata(d,request.local_mac))
         return jsonify(rows=rows,teacherRouters=teacher_networks() if group=='teachers' else [],
                        release=rollout.version,checked=last_check if now()-checked_at<25 else "")
 
@@ -382,7 +384,8 @@ def package():
             if mac not in owners:abort(403)
             d=devices[owners[mac]]
         if d['disabled'] or not rollout.authorize(d,ip,mac,request.headers.get('X-Update-ID','')):abort(403)
-    return send_file('ClassPowerSetup.exe',as_attachment=True,mimetype='application/octet-stream')
+        package_path=rollout.packages[rollout.record(d)['target']][1]
+    return send_file(package_path,as_attachment=True,mimetype='application/octet-stream')
 
 @app.get('/walls')
 def library():return walls.library()
@@ -414,6 +417,9 @@ def desktop():
         if mac not in owners or mac not in data['macs']:abort(403)
         d=devices[owners[mac]]
         if d['disabled']:abort(403)
+    if data.get('status')=='snapshot':
+        with lock:return cards.receive(d,data)
+    if request.content_length>8192:abort(413)
     if data.get('status')=='controls':
         with lock:return wechat.software.poll(d,data,mac)
     return walls.desktop(d,data)
@@ -440,6 +446,7 @@ def agent():
             save_enrollment()
             hints[d['id']]=ip
         if d['disabled']:abort(403)
+        cards.heartbeat(d,data)
         d.update(beat=now(),ip=ip,uptime=up)
         refresh(d)
         update=rollout.heartbeat(d,data,mac,ip)
@@ -454,6 +461,7 @@ def agent():
                 d.update(job=None,note='系统拒绝操作')
         return jsonify(wechat.software.desktop_request(d,mac) if not d['job'] else {})
 
+cards=Cards(sys.modules[__name__])
 wechat=Bridge(sys.modules[__name__])
 
 if __name__=='__main__':

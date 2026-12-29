@@ -58,6 +58,14 @@ with tempfile.TemporaryDirectory() as tmp:
     assert request('/agent/desktop',tokens[0],dict(macs=[macs[0]],status='check')).status_code==403
     assert poll(0,'check').status_code==204
     assert not any(secret in p.enrollment.read_text() for secret in tokens+desktop)
+    assert beat(0,rates=[101,200]).status_code==200
+    assert p.cards.metadata(a,True)['rates']==[101,200] and not p.cards.metadata(b,True)['rates']
+    assert c.post('/software/api',json=dict(command='shot',key=a['id']),**opts).status_code==200
+    assert poll(1).status_code==204
+    shot=poll(0).json
+    assert shot['kind']=='snapshot'
+    assert poll(1,'snapshot',id=shot['id'],result='cancelled').status_code==409
+    assert poll(0,'snapshot',id=shot['id'],result='cancelled').status_code==200
     # An existing unassigned NAT installation migrates without losing its identity.
     p.newcomers[a['id']].update(group='ungrouped',name='办公室测试')
     p.save_enrollment()

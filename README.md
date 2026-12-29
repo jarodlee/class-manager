@@ -7,6 +7,13 @@
 - **壁纸库**：多图上传、去重、连续编号、预览、单机或按组下发，用户登录后拉伸应用。
 - **客户端更新**：已接入的兼容版本可接收签名更新，离线电脑下次接入时检查。按版本区分待更新、疑似未安装、更新中和最新状态。
 
+## 设备卡片（客户端 1.5.0 起）
+
+- 状态查看者可以看到连接管理服务器所用网卡的下载和上传平均速率，约每 8 秒采样。首次采样、网卡切换、旧版和离线时显示横线。计数器为 32 位，采样间隔内传输超过 4 GiB 时会低估速率。
+- 仅受信任的内网管理电脑和手机超级管理员可请求单台截图或查看图片。请事先告知受管电脑使用者，确保有权查看桌面。点击设备卡片的「截图」后，已登录的 Windows 主屏显示 5 秒倒计时。点击提示或按 Esc 可取消，无需另行开启共享。无可用桌面、锁屏、无法显示提示或取消时均不上传图片。操作结束后结果提示显示 1 秒。
+- 同一设备两次请求至少间隔 20 秒，等待接收最多 20 秒，发送后最多等待 16 秒。请求仅在内存中保存，离线不补发。请求和查看大图记入操作记录。截图按主屏比例缩至最长边 1280 像素，服务器写入北京时间收图时间。每台仅保留一张，成功后原子替换，失败保留原图。卡片显示缩略图，点击查看大图。截图在服务状态目录 screens 下，避免将它加入公开目录、源码或历史备份。
+- 新版上架前如有上一版本的待接入任务，可在部署目录 previous 下保留该版的 release.json 和 ClassPowerSetup.exe。启动时按原公钥验证，原任务仍提供旧版。只有管理员重新下发才将待接入目标切换到新版本。
+
 ## 二级路由器接入（客户端 1.4.1 起）
 
 - 默认仍验证直连设备的网卡地址。为受管 NAT 路由器固定上联地址，在 WOL_CONFIG 目录创建 routers.json，填写上联 IPv4 到小写 MAC 的映射，如 `{"192.0.2.202":"02:00:00:00:02:02"}`。重启服务后生效。仅允许受信任的内部网络，路由器后方的设备可自动注册。
@@ -28,6 +35,7 @@
 
 | 文件 | 用途 |
 | --- | --- |
+| cards.py、device_card.html、telemetry*.go、share_windows.go | 单次截图、缩略图和网卡速率 |
 | panel.py、index.html | 登录、设备分组、电源控制和网页 |
 | software.py、software.html、controls_windows.go、programs.go | 应用目录、桌面操作及执行反馈 |
 | walls.py、rollout.py | 图片库、客户端升级、任务记录 |
@@ -70,6 +78,7 @@ export CLASSPOWER_KEY="$HOME/.classpower/release.key"
 python3 installer/release.py init
 sh installer/build-agents.sh
 sh installer/package.sh
+go test telemetry.go telemetry_test.go
 go test programs.go programs_test.go
 go test identity.go identity_test.go
 go test update.go update_test.go
@@ -81,7 +90,7 @@ go test update.go update_test.go
 
 可在配置目录 WOL_CONFIG 中放入 brand.json，使用 title、owner、email 字段分别设置平台名称、版权方和联系邮箱。同目录可放入小尺寸 PNG 校徽 school.png，重启服务后内网和手机端同步生效。站点资料仅保留在部署环境。
 
-- 创建无登录权限的 wolpanel 系统用户和组。将 panel.py、rollout.py、walls.py、wechat_bridge.py、wechat.html、mobile.py、mobile.html、software.py、software.html、index.html、mac_list.txt、ClassPowerSetup.exe、release.json、release.pub 部署到 /opt/wolpanel/。程序文件仅管理员可写。
+- 创建无登录权限的 wolpanel 系统用户和组。将 panel.py、cards.py、device_card.html、rollout.py、walls.py、wechat_bridge.py、wechat.html、mobile.py、mobile.html、software.py、software.html、index.html、mac_list.txt、ClassPowerSetup.exe、release.json、release.pub 部署到 /opt/wolpanel/。程序文件仅管理员可写。
 - 将 deploy/ 下三个 systemd 单元复制到 /etc/systemd/system/。默认使用 /usr/bin/python3，若使用虚拟环境请修改 ExecStart，确保服务账户可访问依赖。
 - 执行以下命令。服务状态、分组变更、壁纸和下发记录保存在 /var/lib/wolpanel/，升级前请备份。
 

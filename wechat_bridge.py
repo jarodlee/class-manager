@@ -1,6 +1,7 @@
 """WeChat Official Account safe-mode callback, isolated from the LAN Flask app."""
 from mobile import Mobile, LIFETIME, LIFETIME_DAYS
 from software import Software
+from cards import OPERATIONS
 import base64
 import hashlib
 import hmac
@@ -166,6 +167,10 @@ class Bridge:
         name = '内网管理员 · ' + request.remote_addr
         app = self.mobile.identity if self.mobile.origin else ''
         with self.panel.lock, closing(self.connect()) as db, db:
+            if isinstance(data, dict) and data.get('command') in OPERATIONS:
+                if not request.local_mac:
+                    abort(403)
+                return self.panel.cards.command(db, self.panel.devices, data, data['command'], name, name, app)
             return self.software.handle(db, name, name, app, data, can_publish=request.local_mac)
 
     def admin(self):

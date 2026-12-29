@@ -46,6 +46,7 @@ header{gap:4px}header h1{font-size:clamp(16px,4.55vw,24px);letter-spacing:0;line
 <footer class="copyright"><span>© {{copyright_year()}} {{brand.owner}} 版权所有</span>{% if brand.email %}<!--email_off--><span>联系邮箱 <a href="mailto:{{brand.email}}">{{brand.email}}</a></span><!--/email_off-->{% endif %}</footer>
 <div id="mask" hidden><div class="box" id="box" role="dialog" aria-modal="true" aria-labelledby="question"><h2 id="question"></h2><p id="detail"></p><div id="names"></div>
 <div class="buttons"><button id="cancel">取消</button><button id="ok" class="main">确认</button></div></div></div>
+<!--device-card-->
 <script data-cfasync="false" nonce="{{nonce}}">
 'use strict';
 const $=id=>document.getElementById(id), words={wake:'开机',restart:'重启',shutdown:'关机'};
@@ -107,12 +108,14 @@ function draw(){
       line.append(node('span',d.busy?'处理中':d.managed?'客户端在线':d.online?'网络在线':model.fresh?'未在线':'检测中','tag '+(d.busy?'busy':d.online?'on':'')));
       if(d.note)el.append(node('small',d.note,'hint'));
     }
+    if(status)window.deviceCard(el,d,op=>api(op,{key:d.key}),refresh,show,locked);
     const ops=node('div','','buttons');actions(ops,d.key,d);el.append(ops);container.append(el)
    }
   }
   if(!container.childElementCount)container.append(node('p',query?'没有匹配的电脑':'范围内暂无可用电脑'))
 }
 function render(m){
+  if(m.state!=='ready'||!m.superadmin)window.clearDeviceCards();
   model=m;
   for(const state of ['new','pending','ready'])$(state).hidden=m.state!==state;
   window.softwareRole(m.state==='ready' && m.superadmin===true);
@@ -141,7 +144,7 @@ async function refresh(){
   try{
     const m=await api('view');if(id!==generation)return;
     if(Date.now()>notice)show('');render(m)
-  }catch(e){if(id===generation){failure(e);$('ready').hidden=true;window.softwareRole(false)}}
+  }catch(e){if(id===generation){failure(e);window.clearDeviceCards();$('ready').hidden=true;window.softwareRole(false)}}
 }
 async function run(fn){
   if(locked)return;locked=true;generation++;show('');

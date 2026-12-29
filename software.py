@@ -64,7 +64,7 @@ class Software:
         wall = p.walls.command(d,mac)
         if wall:
             return wall
-        if self.until > p.now() and self.ready(d) and self.retry.get(key,0) <= p.now():
+        if (self.until > p.now() or p.cards.waiting(d)) and self.ready(d) and self.retry.get(key,0) <= p.now():
             self.retry[key] = p.now()+12
             return dict(action='desktop', id=secrets.token_hex(16), mac=mac)
         return {}
@@ -81,6 +81,7 @@ class Software:
                 q.remove(job)
 
     def revoke(self, actor):
+        self.p.cards.revoke(actor)
         for key,q in self.queues.items():
             for job in q[:]:
                 if job['actor']==actor and not job['sent']:
@@ -97,6 +98,8 @@ class Software:
             self.finish(key, job, RESULTS.get(str(data.get('result')), '执行失败'))
         self.expire(key)
         now = p.now()
+        if self.ready(d) and not q and p.cards.waiting(d):
+            return p.cards.dispatch(d,data,mac)
         if not self.ready(d) or (self.until <= now and not q):
             self.live.pop(key,None)
             for job in q:

@@ -51,7 +51,12 @@ func controlSession(c http.Client, dir string) {
 		}
 		if m.ID != "" && m.ID != ack {
 			ack = m.ID
-			result = control(m.Kind, m.Value, m.Path)
+			if m.Kind == "snapshot" {
+				snapshot(c, m.ID, macs)
+				result = "done"
+			} else {
+				result = control(m.Kind, m.Value, m.Path)
+			}
 			continue
 		}
 		time.Sleep(time.Duration(m.Wait) * time.Millisecond)
