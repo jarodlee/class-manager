@@ -44,6 +44,7 @@ with tempfile.TemporaryDirectory() as tmp:
     def begin():
         d['shot_after']=0
         assert command('shot').status_code==200
+        assert p.cards.pending[key]['operator']=='内网管理员'
         assert command('shot').status_code==409
         assert desktop(cred='0'*64).status_code==403
         job=desktop().json
@@ -75,6 +76,8 @@ with tempfile.TemporaryDirectory() as tmp:
     previous=path.read_bytes()
     im=Image.open(io.BytesIO(previous))
     assert im.getpixel((1,1))[0]<80 and im.getpixel((400,100))[0]>220
+    assert im.getpixel((958,538))[0]<80 and im.getpixel((1,538))[0]>220
+    assert im.getpixel((958,1))[0]>220
     assert p.cards.metadata(d,True)['shot']['time']
     thumb=command('thumbnail').json
     assert Image.open(io.BytesIO(base64.b64decode(thumb['jpeg']))).width==420
@@ -102,7 +105,7 @@ with tempfile.TemporaryDirectory() as tmp:
     grant(False)
     row=next(x for x in mobile('view').json['rows'] if x['name']=='A1')
     assert 'shot' not in row
-    for op in ('shot','thumbnail','picture'):
+    for op in ('shot','thumbnail','picture','shotPlan','shotGroup'):
         assert mobile(op,key=row['key']).status_code==403
     grant(True)
     assert mobile('picture',key=key).status_code==404
@@ -114,6 +117,48 @@ with tempfile.TemporaryDirectory() as tmp:
     grant(False)
     assert desktop('snapshot',id=job,result='ok',jpeg=jpeg('red')).status_code==409
     print('PASS: rates, single-device screenshot, expiry, cancellation, overwrite, restart, role revocation')
+
+    grant(True)
+    beat()
+    d['shot_after']=0
+    other=next(x for x in p.devices.values() if x['name']=='A2')
+    other.update(beat=p.now(),proof=secrets.token_hex(32))
+    p.rollout.record(other)['version']='1.5.0'
+    def plan():
+        return mobile('shotPlan',group='students').json
+    def confirm(ticket,group='students'):
+        return mobile('shotGroup',group=group,ticket=ticket,operator='forged')
+    assert mobile('shotPlan',group='invalid').status_code==400
+    assert mobile('shotPlan',group='students',network='').status_code==400
+    assert not mobile('shotPlan',group='ungrouped').json['ticket']
+    assert mobile('shotPlan',group='all').json['names']==['A1','A2']
+    preview=plan()
+    assert preview['names']==['A1','A2'] and not p.cards.pending
+    assert confirm(preview['ticket'],'all').status_code==409
+    before=plan()['ticket']
+    other['beat']=-1000
+    assert confirm(before).status_code==409 and not p.cards.pending
+    other['beat']=p.now()
+    ticket=plan()['ticket']
+    with patch.object(p,'now',return_value=p.now()+61):
+        assert confirm(ticket).status_code==409
+    ticket=plan()['ticket']
+    assert panel.post('/software/api',json=dict(command='shotGroup',group='students',
+                      ticket=ticket),**opts).status_code==409
+    assert confirm(ticket).json==dict(count=2)
+    assert confirm(ticket).status_code==409
+    assert set(p.cards.pending)=={key,other['id']}
+    assert all(task['operator']=='老师' for task in p.cards.pending.values())
+    assert len(set(task['id'] for task in p.cards.pending.values()))==2
+    job=desktop().json['id']
+    from cards import add_marks
+    with patch('cards.add_marks',wraps=add_marks) as marks:
+        assert desktop('snapshot',id=job,result='ok',operator='forged',jpeg=jpeg('white')).status_code==200
+        assert marks.call_args.args[1]=='老师'
+    assert set(p.cards.pending)=={other['id']}
+    grant(False)
+    assert not p.cards.pending
+    print('PASS: group screenshot plans, roles, revalidation, replay, per-device tickets and marks')
 
     r=p.rollout
     prior=dict(r.release,version='1.4.1')

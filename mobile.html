@@ -84,7 +84,11 @@ function draw(){
   $('batchTitle').textContent=title+' · 批量操作';
   $('batch').querySelector('small').textContent=(group==='teachers'||(!model.groups&&model.teacherRouters))?'覆盖直连及所有路由器分区，搜索不会缩小范围。':'搜索不会缩小批量操作范围。';
   actions($('groupActions'),group);
-  $('batch').hidden=!model.grouped||!rows.length||$('groupActions').hidden;
+  if(model.superadmin){
+   window.groupShot($('batch'),rows,{group},api,refresh,show,locked);
+   $('groupActions').hidden=!rows.length
+  }
+  $('batch').hidden=!model.grouped||(!model.superadmin&&(!rows.length||$('groupActions').hidden));
   const query=$('filter').value.trim().toLowerCase();
   const byRouter=model.teacherRouters&&(group==='teachers'||!model.groups);
   const sections=byRouter?['',...model.teacherRouters]:[null];
@@ -97,6 +101,8 @@ function draw(){
     if(query&&!visible.length)continue;
     const heading=node('h2',label,'networkTitle');
     heading.append(node('small',(query?'匹配 ':'共 ')+visible.length+' 台'+(status?' · 在线 '+visible.filter(d=>d.online).length+' 台':'')));
+    if(model.superadmin)window.groupShot(heading,rows.filter(d=>(d.routerNumber||'')===number),
+      {group:'teachers',network:number},api,refresh,show,locked);
     container.append(heading);
     if(!visible.length)container.append(node('p',number?'暂无电脑。客户端接入后自动显示在这里。':'暂无直连电脑。','networkEmpty'))
    }

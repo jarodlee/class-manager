@@ -12,11 +12,31 @@ from flask import abort, jsonify, request
 from PIL import Image, ImageDraw, ImageFont
 
 ZONE = timezone(timedelta(hours=8))
-OPERATIONS = ('shot', 'thumbnail', 'picture')
+OPERATIONS = ('shot', 'thumbnail', 'picture', 'shotPlan', 'shotGroup')
 
 
 def stamp(timestamp):
     return datetime.fromtimestamp(timestamp, ZONE).strftime('%Y-%m-%d %H:%M:%S')
+
+
+def add_marks(image, operator, timestamp):
+    """Burn both labels into the saved JPEG and therefore its thumbnail."""
+    size = min(24, max(14, image.width // 50))
+    for face in ('wqy-microhei.ttc', 'NotoSansCJK-Regular.ttc', 'wqy-zenhei.ttc'):
+        try:
+            font = ImageFont.truetype(face, size=size)
+            break
+        except OSError:
+            continue
+    else:
+        font = ImageFont.load_default(size=size)
+    for bottom, text in ((False, operator), (True, stamp(timestamp))):
+        left, top, right, base = font.getbbox(text)
+        mark = Image.new('RGB', (right-left+16, base-top+12), '#101d2c')
+        ImageDraw.Draw(mark).text((8-left, 6-top), text, font=font, fill='white')
+        mark.thumbnail((image.width, image.height//3))
+        origin = (image.width-mark.width, image.height-mark.height) if bottom else (0, 0)
+        image.paste(mark, origin)
 
 
 class Cards:
@@ -25,6 +45,7 @@ class Cards:
         self.folder = panel.enrollment.with_name('screens')
         self.folder.mkdir(mode=0o700, exist_ok=True)
         self.pending = {}
+        self.plans = {}
 
     def heartbeat(self, d, data):
         rates = data.get('rates')
@@ -44,6 +65,7 @@ class Cards:
             d['shot_status'] = text
 
     def revoke(self, actor):
+        self.plans.pop(actor, None)
         for key, task in list(self.pending.items()):
             if task['actor'] == actor:
                 self.finish(self.p.devices[key], '权限已变更')
@@ -87,7 +109,57 @@ class Cards:
         row['shot'] = dict(shot, enabled=enabled, status=status)
         return row
 
-    def command(self, db, devices, data, op, actor, name, app):
+    def enqueue(self, d, actor, operator):
+        now = self.p.now()
+        self.pending[d['id']] = dict(actor=actor, operator=operator, id=secrets.token_hex(16),
+                                     sent=False, expires=now+20)
+        d['shot_after'] = now+20
+
+    def group_command(self, db, devices, data, op, actor, name, app, operator):
+        p = self.p
+        group, network = data.get('group'), data.get('network')
+        if group not in ('students', 'teachers', 'ungrouped', 'all'):
+            abort(400)
+        title = '所有电脑' if group == 'all' else p.labels[group]
+        if network is not None:
+            allowed = [''] + [ip.rsplit('.', 1)[1] for ip in p.teacher_networks()]
+            if group != 'teachers' or network not in allowed:
+                abort(400)
+            title += ' · ' + ('路由器 ' + network if network else '直连电脑')
+        eligible = []
+        total = 0
+        for d in devices.values():
+            if d['disabled'] or (group != 'all' and p.membership(d) != group):
+                continue
+            if network is not None:
+                router = p.newcomers[d['id']]['ip'].rsplit('.', 1)[1] if d.get('routed') else ''
+                if router != network:
+                    continue
+            total += 1
+            p.refresh(d)
+            if self.metadata(d, True)['shot']['enabled']:
+                eligible.append(d)
+        # A short-lived, actor-bound preview avoids sending long lists over the mobile API.
+        roster = sorted((d['id'], d['name'], d['proof']) for d in eligible)
+        if op == 'shotPlan':
+            self.plans.pop(actor, None)
+            ticket = secrets.token_hex(16) if eligible else ''
+            if ticket:
+                self.plans[actor] = dict(ticket=ticket, until=p.now()+60, group=group,
+                                         network=network, roster=roster)
+            return jsonify(title=title, total=total, ticket=ticket, names=[d['name'] for d in eligible])
+        plan = self.plans.pop(actor, None)
+        if (not plan or plan['until'] <= p.now() or plan['ticket'] != data.get('ticket')
+                or plan['group'] != group or plan['network'] != network or plan['roster'] != roster):
+            abort(409)
+        p.wechat.log(db, app, name, f"全体截图 · {title} · 提交 {len(eligible)}/{total} 台")
+        for d in eligible:
+            self.enqueue(d, actor, operator)
+        return jsonify(count=len(eligible))
+
+    def command(self, db, devices, data, op, actor, name, app, *, operator):
+        if op in ('shotPlan', 'shotGroup'):
+            return self.group_command(db, devices, data, op, actor, name, app, operator)
         key = data.get('key')
         d = devices.get(key) if isinstance(key, str) else None
         if not d or d['disabled']:
@@ -97,8 +169,7 @@ class Cards:
             if not self.metadata(d, True)['shot']['enabled']:
                 abort(409)
             p.wechat.log(db, app, name, '请求单次截图 · ' + d['name'])
-            self.pending[d['id']] = dict(actor=actor, id=secrets.token_hex(16), sent=False, expires=p.now()+20)
-            d['shot_after'] = p.now()+20
+            self.enqueue(d, actor, operator)
             return jsonify(ok=True)
         path = self.path(d)
         if not path.is_file():
@@ -138,13 +209,13 @@ class Cards:
             return jsonify(ok=True)
         self.finish(d, '截图未保存')
         try:
-            self.store(self.path(d), data.get('jpeg'))
+            self.store(self.path(d), data.get('jpeg'), task['operator'])
         except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
             abort(400)
         d['shot_status'] = '已更新'
         return jsonify(ok=True)
 
-    def store(self, path, encoded):
+    def store(self, path, encoded, operator):
         if not isinstance(encoded, str):
             raise ValueError()
         raw = base64.b64decode(encoded, validate=True)
@@ -157,12 +228,7 @@ class Cards:
         image.info.clear()
         # Stamp the server receipt time onto the sanitized image itself.
         now = datetime.now(ZONE).timestamp()
-        font = ImageFont.load_default(size=min(20, max(5, image.width//13)))
-        draw = ImageDraw.Draw(image)
-        label = stamp(now)
-        box = draw.textbbox((4, 2), label, font=font)
-        draw.rectangle((0, 0, box[2]+5, box[3]+4), fill='black')
-        draw.text((4, 2), label, font=font, fill='white')
+        add_marks(image, operator, now)
         with tempfile.NamedTemporaryFile(dir=self.folder, delete=False) as tmp:
             try:
                 image.save(tmp, 'JPEG', quality=88)

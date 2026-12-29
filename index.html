@@ -225,6 +225,14 @@ function clientLabel(d){
  if(kind==='upgrade')return prefix+'待更新'+(d.update==='可更新'?'':' · '+d.update);
  return prefix+d.update
 }
+function groupScreenshot(host,rows,scope){
+ {% if local %}
+ window.groupShot(host,rows,scope,async(command,args)=>{
+  const r=await post('/software/api',{command,...args});
+  if(!r.ok)throw Error();return r.json()
+ },update,info,!healthy||pending);
+ {% endif %}
+}
 let teacherRouters=[],layoutStamp='';
 function teacherLayout(){
  const grid=$('grid'),query=$('q').value.trim(),filtering=query||$('filter').value!=='all';
@@ -249,10 +257,12 @@ function teacherLayout(){
  }
  for(const head of grid.querySelectorAll('.netTitle')){
   const ip=head.dataset.gateway;
-  const rows=data.filter(d=>(d.routed?d.last_ip:'')===ip&&!$(d.id).hidden);
+  const section=data.filter(d=>(d.routed?d.last_ip:'')===ip);
+  groupScreenshot(head,section,{group:'teachers',network:ip.split('.').pop()});
+  const rows=section.filter(d=>!$(d.id).hidden);
   head.hidden=!!filtering&&!rows.length;
   if(head.nextElementSibling?.classList.contains('netEmpty'))head.nextElementSibling.hidden=head.hidden;
-  head.lastElementChild.textContent=(filtering?'匹配 ':'共 ')+rows.length+' 台'+(healthy?' · 在线 '+rows.filter(d=>d.online&&!d.disabled).length+' 台':'')
+  head.querySelector('small').textContent=(filtering?'匹配 ':'共 ')+rows.length+' 台'+(healthy?' · 在线 '+rows.filter(d=>d.online&&!d.disabled).length+' 台':'')
  }
 }
 function draw(){
@@ -260,6 +270,7 @@ function draw(){
  $('total').textContent=active.length;$('off').textContent=healthy?off.length:'—';$('on').textContent=healthy?active.length-off.length:'—';$('ready').textContent=active.filter(d=>d.managed).length;
  const nPower=availablePower().length;
  $('batchCount').textContent=healthy?'可操作 '+nPower+' 台，共 '+active.length+' 台':'等待检测结果';
+ groupScreenshot($('shutdownAll').parentElement,active,{group:'{{group}}'});
  $('shutdownAll').disabled=$('restartAll').disabled=pending||!healthy||!nPower;
  $('all').disabled=pending||!healthy||!off.some(d=>!d.busy&&!d.routed);
  $('release').textContent='Windows 客户端 · '+(release||'—');

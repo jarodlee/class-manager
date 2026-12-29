@@ -66,6 +66,15 @@ with tempfile.TemporaryDirectory() as tmp:
     assert shot['kind']=='snapshot'
     assert poll(1,'snapshot',id=shot['id'],result='cancelled').status_code==409
     assert poll(0,'snapshot',id=shot['id'],result='cancelled').status_code==200
+    def group_shot(command,network,**extra):
+        return c.post('/software/api',json=dict(command=command,group='teachers',network=network,**extra),**opts)
+    assert group_shot('shotPlan','').json['names']==[]
+    assert group_shot('shotPlan','999').status_code==400
+    plan=group_shot('shotPlan','202').json
+    assert plan['names']==[b['name']] and plan['total']==2
+    assert group_shot('shotGroup','202',ticket=plan['ticket']).json['count']==1
+    assert poll(0).status_code==204
+    assert poll(1,'snapshot',id=poll(1).json['id'],result='cancelled').status_code==200
     # An existing unassigned NAT installation migrates without losing its identity.
     p.newcomers[a['id']].update(group='ungrouped',name='办公室测试')
     p.save_enrollment()

@@ -12,17 +12,38 @@
 #snapDialog::backdrop{background:#122238b8}
 #snapDialog header{margin:0 0 10px;font-size:14px}
 #snapDialog img{width:100%;max-height:76vh;object-fit:contain;display:block}
+.groupShot{font-size:14px;font-weight:550;min-height:38px;padding:6px 10px;white-space:nowrap}
+.groupShot:enabled{background:#eaf3ff;color:#1456a6;border-color:#c5dcf6}
+.networkTitle{flex-wrap:wrap}
+#batch .groupShot{width:100%;margin-top:9px;min-height:44px}
+.batch .actions{flex-wrap:wrap}
+.batch .actions .groupShot{flex-basis:100%}
+#groupSnap{width:min(440px,92vw);padding:20px;color:#183653;border:0;border-radius:16px}
+#groupSnap::backdrop{background:#12223899}
+#groupSnap h2{font-size:19px;margin:0}
+#groupSnap p{font-size:14px;margin:10px 0}
+#groupSnap .roster{max-height:32vh;overflow:auto;background:#f2f6fb;border-radius:10px;padding:10px;overflow-wrap:anywhere;font-size:14px}
+#groupSnap .choices{display:flex;gap:10px;margin-top:16px}
+#groupSnap button{flex:1;padding:8px 4px;font-size:15px}
+#groupSnap .submit{background:#155dbf;color:white;border-color:#155dbf}
 </style>
+<dialog id="groupSnap" aria-labelledby="groupSnapTitle">
+ <h2 id="groupSnapTitle"></h2><p class="range"></p><div class="roster"></div>
+ <p>范围包含搜索或筛选隐藏的电脑。每台只截一次，电脑端有 5 秒可取消。成功后覆盖上次截图。</p>
+ <div class="choices"><button type="button" autofocus>取消</button><button type="button" class="submit"></button></div>
+</dialog>
 <dialog id="snapDialog"><header><strong></strong><button type="button">关闭</button></header><img alt="最新主屏截图"></dialog>
 <script data-cfasync="false" nonce="{{nonce}}">
 (()=>{
+ const groupBox=document.getElementById('groupSnap');
  const box=document.getElementById('snapDialog'),full=box.querySelector('img'),cache=new Map(),waiting=new Set();
  let generation=0,viewer=0;
  box.querySelector('button').onclick=()=>box.close();
  box.onclose=()=>{viewer++;full.removeAttribute('src')};
  window.clearDeviceCards=()=>{
    generation++;viewer++;cache.clear();waiting.clear();if(box.open)box.close();
-   document.querySelectorAll('.deviceInfo').forEach(el=>el.remove())
+   if(groupBox.open)groupBox.close();
+   document.querySelectorAll('.deviceInfo,.groupShot').forEach(el=>el.remove())
  };
  function rate(n){
    if(!Number.isFinite(n))return '—';
@@ -34,6 +55,43 @@
    if(value!==undefined)node.textContent=value;
    return node
  }
+ let submitting=false;
+ groupBox.querySelector('button').onclick=()=>groupBox.close();
+ window.groupShot=(host,rows,scope,send,refresh,notify,blocked)=>{
+   let button=host.querySelector('.groupShot');
+   if(!button){
+     button=make('button','groupShot');button.type='button';host.append(button)
+   }
+   const count=rows.filter(d=>d.shot?.enabled).length;
+   button.textContent='全体截图 · '+count+' 台';
+   button.disabled=blocked||!count||submitting;
+   button.onclick=async()=>{
+     if(submitting||groupBox.open)return;
+     const gen=generation;
+     submitting=true;button.disabled=true;
+     try{
+       const plan=await send('shotPlan',scope);
+       if(gen!==generation)return;
+       if(!plan.ticket){notify('当前没有可截图的电脑');return}
+       const size=plan.names.length,submit=groupBox.querySelector('.submit');
+       groupBox.querySelector('h2').textContent=plan.title+' · 全体截图';
+       groupBox.querySelector('.range').textContent='共 '+plan.total+' 台，将请求 '+size+' 台，跳过 '+(plan.total-size)+' 台。请在 60 秒内确认。';
+       groupBox.querySelector('.roster').textContent=plan.names.join('、');
+       submit.textContent='确认截图 '+size+' 台';
+       submit.onclick=async()=>{
+         if(submitting||gen!==generation||!groupBox.open)return;
+         submitting=true;groupBox.close();
+         try{
+           const result=await send('shotGroup',{...scope,ticket:plan.ticket});
+           if(gen===generation)notify('已请求 '+result.count+' 台截图，请在设备卡片查看结果')
+         }catch{notify('截图请求未确认，请刷新后核对分组和设备状态')}
+         finally{submitting=false;if(gen===generation)refresh()}
+       };
+       groupBox.showModal()
+     }catch{notify('无法获取截图名单，请刷新后重试')}
+     finally{submitting=false;button.disabled=blocked||!count}
+   }
+ };
  function thumbnail(key,revision,send){
    const item=cache.get(key);
    if(item?.revision===revision)return item.request;

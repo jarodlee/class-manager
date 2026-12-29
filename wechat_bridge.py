@@ -170,7 +170,8 @@ class Bridge:
             if isinstance(data, dict) and data.get('command') in OPERATIONS:
                 if not request.local_mac:
                     abort(403)
-                return self.panel.cards.command(db, self.panel.devices, data, data['command'], name, name, app)
+                return self.panel.cards.command(db, self.panel.devices, data, data['command'],
+                                                name, name, app, operator='内网管理员')
             return self.software.handle(db, name, name, app, data, can_publish=request.local_mac)
 
     def admin(self):

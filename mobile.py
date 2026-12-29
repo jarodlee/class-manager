@@ -158,7 +158,8 @@ class Mobile:
         if op in OPERATIONS:
             if not admin:
                 abort(403)
-            return p.cards.command(db, devices, data, op, uid, row['name']+' #'+uid[:6], self.identity)
+            return p.cards.command(db, devices, data, op, uid, row['name']+' #'+uid[:6],
+                                   self.identity, operator=row['name'])
         if op == 'view':
             items = []
             # Authorized teacher views get only the router number, never its IP or MAC.
