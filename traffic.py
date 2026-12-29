@@ -22,7 +22,7 @@ FILTERS = {'all': '', 'important': " AND kind!='poll'", 'review': " AND kind='re
 OPS = {'view':'状态轮询', 'apply':'申请授权', 'leave':'解除绑定', 'prepare':'请求确认',
        'cancel':'取消操作', 'confirm':'确认操作', 'shot':'单次截图', 'shotPlan':'截图预览',
        'shotGroup':'分组截图', 'picture':'查看截图', 'thumbnail':'缩略图',
-       'renameRouter':'路由器改名', 'traffic':'访问简报'}
+       'renameRouter':'路由器改名', 'editDevice':'改名与分组', 'traffic':'访问简报'}
 COMMANDS = {'state':'软件轮询', 'launch':'打开软件', 'key':'方向键', 'volume':'音量控制',
             'configure':'软件配置', 'publish':'下发更新'}
 PUBLIC_PATHS = {'/', '/control', '/favicon.ico', '/robots.txt', '/sitemap.xml'}

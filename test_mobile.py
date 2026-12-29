@@ -1,4 +1,5 @@
 """Synthetic end-to-end pairing with isolated server state and no network sends."""
+import json
 import os
 import re
 import tempfile
@@ -95,6 +96,34 @@ with tempfile.TemporaryDirectory() as temp:
     teacher['beat']=p.now()
     new = p.devices['020000001122']
     new['beat']=p.now()
+    newrow=next(device for device in view['rows'] if device['name']==new['name'])
+    change=dict(key=newrow['key'],previous=newrow['name'],name='教研室',group='teachers',**{'from':'ungrouped'})
+    def edit(**overrides):
+        return call('editDevice',**{**change,**overrides})
+    assert '改名与分组' in web.text
+    assert edit(superadmin=True).status_code==403
+    assert grant(scope='all',rights=['status','wake','shutdown','restart'],superadmin=True)==200
+    assert call('editDevice',other,**change).status_code==403
+    assert edit(key=new['id']).status_code==404 and edit(key='all').status_code==404
+    assert edit(name=' ').status_code==400 and edit(name='a1').status_code==409
+    assert edit(group='all').status_code==400 and edit(previous='过期').status_code==409
+    assert edit(**{'from':'students'}).status_code==409
+    with patch.object(p.rollout,'busy',return_value=True):
+        assert edit().status_code==409
+    assert p.membership(new)=='ungrouped' and new['name']==newrow['name']
+    result=edit(id=a['id'])
+    assert result.json==dict(ok=True,name='教研室',group='teachers') and a['name']=='A1'
+    assert edit().status_code==409
+    assert any(d['name']=='教研室' for d in admin.get('/state?group=teachers',**opts).json['rows'])
+    assert not any(d['key']==newrow['key'] and d['group']=='ungrouped' for d in call('view').json['rows'])
+    with b.connect() as db:
+        assert '教研室（教师电脑）' in db.execute('SELECT detail FROM audit ORDER BY rowid DESC LIMIT 1').fetchone()[0]
+    assert edit(previous='教研室',name=newrow['name'],group='ungrouped',**{'from':'teachers'}).status_code==200
+    assert edit(key=key,previous='A1',name='一号机',group='students',**{'from':'students'}).status_code==200
+    assert edit(key=key,previous='一号机',name='A1',group='students',**{'from':'students'}).status_code==200
+    assert grant(scope='all',rights=['status','wake','shutdown','restart'])==200
+    assert edit().status_code==403
+    print('PASS: mobile admin device editing, LAN sync, conflict checks, audit, revocation')
     assert call('prepare',key='ungrouped',action='shutdown').json['names']==[new['name']]
     assert call('prepare',key='teachers',action='restart').json['names']==[teacher['name']]
     assert set(call('prepare',key='students',action='shutdown').json['names'])=={'A1','A2'}
@@ -118,6 +147,12 @@ with tempfile.TemporaryDirectory() as temp:
     rename=dict(number='203',name='实验室',previous='')
     assert call('renameRouter',**rename).status_code==403
     assert grant(scope='all',rights=['status','wake','shutdown','restart'],superadmin=True)==200
+    routed=next(d for d in call('view').json['rows'] if d['name']==entry['name'])
+    move=dict(key=routed['key'],name=entry['name'],previous=entry['name'])
+    assert edit(**move,group='ungrouped',**{'from':'teachers'}).status_code==200
+    stored=json.loads(p.enrollment.read_text())['r-test']
+    assert stored['manual_group'] and stored['group']=='ungrouped' and stored['ip']==router
+    assert edit(**move,group='teachers').status_code==200
     assert call('renameRouter',**rename).status_code==200
     assert admin.get('/state?group=teachers',**opts).json['routerNames']=={'203':'实验室'}
     assert admin.post('/software/api',json=dict(command='renameRouter',number='203',

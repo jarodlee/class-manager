@@ -177,6 +177,24 @@ class Mobile:
             rows = {scope: p.devices.get(scope)}
         devices = {self.digest(uid+d['id'])[:24]: d for d in rows.values() if d and not d['disabled']}
         op = data.get('op')
+        if op == 'editDevice':
+            if not admin:
+                abort(403)
+            key = data.get('key')
+            d = devices.get(key) if isinstance(key, str) else None
+            if not d:
+                abort(404)
+            if 'previous' not in data:
+                abort(400)
+            before = (d['name'], p.membership(d))
+            error = p.update_enrollment(d, data)
+            if error:
+                return error
+            after = (d['name'], p.membership(d))
+            if before != after:
+                b.log(db, self.identity, row['name']+' #'+uid[:6],
+                      f'改名与分组 · {before[0]}（{self.groups[before[1]]}）→ {after[0]}（{self.groups[after[1]]}）')
+            return jsonify(ok=True, name=after[0], group=after[1])
         if op in OPERATIONS:
             if not admin:
                 abort(403)

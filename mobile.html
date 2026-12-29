@@ -24,6 +24,12 @@ header{gap:4px}header h1{font-size:clamp(16px,4.55vw,24px);letter-spacing:0;line
 @media(max-width:365px){.title{gap:5px}.school{width:33px;height:33px}header h1{font-size:14.5px}}
 .networkTitle{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:17px;margin:18px 0 10px;color:#18385c}
 .networkTitle small{font-weight:500}.networkEmpty{padding:14px;border:1px dashed #c0d0e2;border-radius:12px;background:white;font-size:14px}
+.editDevice{width:100%;margin-top:10px;color:#1558a5;background:#f5f9ff;border-color:#dce8f9;font-size:15px}
+#deviceEditor{width:min(92vw,400px);max-height:90vh;overflow:auto;padding:20px;border:0;border-radius:18px;color:inherit}
+#deviceEditor::backdrop{background:#10203980}
+#deviceEditor select{display:block;width:100%;font:inherit;font-size:16px;min-height:46px;border-radius:12px;border:1px solid #d6e0ed;background:white;color:inherit;padding:10px;margin:7px 0}
+#deviceError{color:#aa3133;font-size:14px}
+#deviceError:empty{display:none}
 </style></head>
 <body><main>
 <header><div class="title">{% if brand.logo %}<img class="school" src="{{brand.logo}}" alt="{{brand.owner}}校徽">{% endif %}<h1>{{brand.title}}</h1></div><button class="text" id="refresh">刷新</button></header>
@@ -47,6 +53,15 @@ header{gap:4px}header h1{font-size:clamp(16px,4.55vw,24px);letter-spacing:0;line
 <footer class="copyright"><span>© {{copyright_year()}} {{brand.owner}} 版权所有</span>{% if brand.email %}<!--email_off--><span>联系邮箱 <a href="mailto:{{brand.email}}">{{brand.email}}</a></span><!--/email_off-->{% endif %}</footer>
 <div id="mask" hidden><div class="box" id="box" role="dialog" aria-modal="true" aria-labelledby="question"><h2 id="question"></h2><p id="detail"></p><div id="names"></div>
 <div class="buttons"><button id="cancel">取消</button><button id="ok" class="main">确认</button></div></div></div>
+<dialog id="deviceEditor" aria-labelledby="deviceTitle">
+<form id="deviceForm">
+<h2 id="deviceTitle">改名与分组</h2>
+<p>仅修改平台显示名称和分组，不更改 Windows 计算机名。分组权限随之调整。</p>
+<label>电脑名称<input id="deviceName" autocomplete="off" maxlength="30" required></label>
+<label>所属分组<select id="deviceGroup"></select></label>
+<p id="deviceError" role="alert"></p>
+<div class="buttons"><button type="button" id="deviceCancel">取消</button><button type="submit" class="main" id="deviceSave">保存</button></div>
+</form></dialog>
 <!--device-card-->
 <script data-cfasync="false" nonce="{{nonce}}">
 'use strict';
@@ -74,6 +89,44 @@ function actions(wrap,key,d){
   }
   wrap.hidden=!wrap.childElementCount
 }
+const editor=$('deviceEditor');
+let editing=null;
+function editDevice(d){
+  if(locked||!model.superadmin)return;
+  editing=d;
+  $('deviceName').value=d.name;
+  $('deviceGroup').replaceChildren(...['ungrouped','students','teachers'].map(id=>new Option(model.groups[id],id)));
+  $('deviceGroup').value=d.group;
+  $('deviceError').textContent='';
+  editor.showModal()
+}
+$('deviceCancel').onclick=()=>editor.close();
+editor.oncancel=e=>{if(locked)e.preventDefault()};
+editor.onclose=()=>{editing=null;$('deviceForm').reset()};
+$('deviceForm').onsubmit=async e=>{
+  e.preventDefault();
+  if(!editing||locked)return;
+  const name=$('deviceName').value.trim(),target=$('deviceGroup').value;
+  if(!name){$('deviceError').textContent='请填写电脑名称。';return}
+  const body={key:editing.key,previous:editing.name,from:editing.group,name,group:target};
+  const controls=Array.from($('deviceForm').elements);
+  controls.forEach(el=>el.disabled=true);
+  $('deviceError').textContent='';
+  let saved=false;
+  await run(async()=>{
+    try{
+      const result=await api('editDevice',body);
+      saved=true;
+      editor.close();
+      show('已保存「'+result.name+'」到「'+model.groups[result.group]+'」');
+      $('filter').value=''
+    }catch(e){
+      $('deviceError').textContent=e instanceof TypeError||e.name==='AbortError'?'网络异常，请关闭后刷新核对保存结果。':e.message
+    }
+  });
+  controls.forEach(el=>el.disabled=false);
+  if(saved)refresh()
+};
 function draw(){
   const container=$('rows');container.replaceChildren();
   if(model?.state!=='ready')return;
@@ -118,13 +171,20 @@ function draw(){
       if(d.note)el.append(node('small',d.note,'hint'));
     }
     if(status)window.deviceCard(el,d,op=>api(op,{key:d.key}),refresh,show,locked);
-    const ops=node('div','','buttons');actions(ops,d.key,d);el.append(ops);container.append(el)
+    const ops=node('div','','buttons');actions(ops,d.key,d);el.append(ops);
+    if(model.superadmin){
+      const edit=node('button','改名与分组','editDevice');
+      edit.disabled=d.busy;
+      edit.onclick=()=>editDevice(d);
+      el.append(edit)
+    }
+    container.append(el)
    }
   }
   if(!container.childElementCount)container.append(node('p',query?'没有匹配的电脑':'范围内暂无可用电脑'))
 }
 function render(m){
-  if(m.state!=='ready'||!m.superadmin)window.clearDeviceCards();
+  if(m.state!=='ready'||!m.superadmin){window.clearDeviceCards();if(editor.open)editor.close()}
   model=m;
   for(const state of ['new','pending','ready'])$(state).hidden=m.state!==state;
   window.softwareRole(m.state==='ready' && m.superadmin===true);
@@ -153,7 +213,7 @@ async function refresh(){
   try{
     const m=await api('view');if(id!==generation)return;
     if(Date.now()>notice)show('');render(m)
-  }catch(e){if(id===generation){failure(e);window.clearDeviceCards();$('ready').hidden=true;window.softwareRole(false)}}
+  }catch(e){if(id===generation){failure(e);if(editor.open)editor.close();window.clearDeviceCards();$('ready').hidden=true;window.softwareRole(false)}}
 }
 async function run(fn){
   if(locked)return;locked=true;generation++;show('');

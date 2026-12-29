@@ -269,34 +269,43 @@ def group_devices(group):
 @app.post('/enrollment')
 def edit_enrollment():
     data=request.get_json()
+    if not isinstance(data,dict):abort(400)
     key=data.get('id')
-    name=data.get('name')
-    if not isinstance(name,str) or not 1<=len(name.strip())<=30 or not name.strip().isprintable():abort(400)
     with lock:
         if not isinstance(key,str) or key not in devices:abort(404)
-        group_devices(data.get('group'))
-        d=devices[key]
-        name=name.strip()
-        if d['job'] or rollout.busy(d) or data.get('from')!=membership(d):abort(409)
-        if any(row['name'].casefold()==name.casefold() and row!=d for row in devices.values()):abort(409)
-        if data.get('previous',d['name'])!=d['name']:abort(409)
-        if key in newcomers:
-            prior=newcomers[key]
-            newcomers[key]=dict(prior,group=data['group'],name=name)
-            if prior.get('routed') and prior['group']!=data['group']:
-                newcomers[key]['manual_group']=True
-            try:save_enrollment()
-            except OSError:
-                newcomers[key]=prior
-                raise
-        else:
-            profile=dict(group=data['group'],name=name)
-            tmp=profiles_file.with_suffix('.new')
-            tmp.write_text(json.dumps({**profiles,key:profile},ensure_ascii=False))
-            tmp.replace(profiles_file)
-            profiles[key]=profile
-        d['name']=name
-        return jsonify(ok=True)
+        return update_enrollment(devices[key],data) or jsonify(ok=True)
+
+def update_enrollment(d,data):
+    """Caller holds the panel lock and resolves the authorized device."""
+    key=d['id']
+    name=data.get('name')
+    if not isinstance(name,str) or not 1<=len(name.strip())<=30 or not name.strip().isprintable():
+        return jsonify(error='请填写 1 到 30 个可显示的字符。'),400
+    group_devices(data.get('group'))
+    name=name.strip()
+    if d['job'] or rollout.busy(d):
+        return jsonify(error='电脑正在执行任务，请稍后再试。'),409
+    if data.get('from')!=membership(d) or data.get('previous',d['name'])!=d['name']:
+        return jsonify(error='名称或分组已变化，请关闭后重新打开。'),409
+    if any(row['name'].casefold()==name.casefold() and row is not d for row in devices.values()):
+        return jsonify(error='已有同名电脑，请换一个名称。'),409
+    if key in newcomers:
+        prior=newcomers[key]
+        newcomers[key]=dict(prior,group=data['group'],name=name)
+        if prior.get('routed') and prior['group']!=data['group']:
+            newcomers[key]['manual_group']=True
+        try:save_enrollment()
+        except OSError:
+            newcomers[key]=prior
+            raise
+    else:
+        profile=dict(group=data['group'],name=name)
+        tmp=profiles_file.with_suffix('.new')
+        tmp.write_text(json.dumps({**profiles,key:profile},ensure_ascii=False))
+        tmp.replace(profiles_file)
+        profiles[key]=profile
+    d['name']=name
+    return None
 
 @app.get('/traffic')
 @app.get('/software')
