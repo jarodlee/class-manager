@@ -17,8 +17,9 @@ BLOCKED = set('powershell pwsh cmd rundll32 regsvr32 mshta wscript cscript msiex
               'shutdown python pythonw node bash wsl conhost explorer'.split())
 
 
-def timestamp():
-    return datetime.now(timezone(timedelta(hours=8))).strftime('%Y-%m-%d %H:%M:%S')
+def timestamp(offset=0):
+    moment = datetime.now(timezone(timedelta(hours=8))) + timedelta(seconds=offset)
+    return moment.strftime('%Y-%m-%d %H:%M:%S')
 
 
 def valid_path(path):
@@ -47,7 +48,6 @@ class Software:
         self.batch_focus = {}
         self.queues = defaultdict(list)
         self.last = {}
-        self.observed = {}
         self.batches = {}
 
     def supported(self, d):
@@ -62,6 +62,14 @@ class Software:
     def awake(self, key):
         return self.live.get(key, -10) > self.p.now()-6
 
+    def heartbeat(self, d):
+        # Store wall time at ingress. Liveness checks continue to use the monotonic clock.
+        d['beatAt'] = timestamp()
+
+    def desktop_seen(self, d, now):
+        self.live[d['id']] = now
+        d['desktopAt'] = timestamp()
+
     def desktop_request(self, d, mac):
         """Reuse the existing interactive task. Never execute software in the boot service."""
         p, key = self.p, d['id']
@@ -75,15 +83,18 @@ class Software:
             return dict(action='desktop', id=secrets.token_hex(16), mac=mac)
         return {}
 
-    def finish(self, key, job, result):
+    def finish(self, key, job, result, *, expired=False):
         job['result'] = result
-        self.last[key] = (job['label']+' · '+result, timestamp())
+        # A late acknowledgement must not replace a newer command on the same device.
+        if self.last.get(key) is job:
+            job['at'] = timestamp(job['expires']-self.p.now()) if expired else timestamp()
+            job['phase'] = '到期' if expired else '取消' if '取消' in result else '回执'
 
     def expire(self, key):
         q = self.queues[key]
         for job in q[:]:
             if job['expires'] <= self.p.now():
-                self.finish(key, job, '结果未确认' if job['sent'] else '已过期，未执行')
+                self.finish(key, job, '结果未确认' if job['sent'] else '已过期，未执行', expired=True)
                 q.remove(job)
 
     def revoke(self, actor):
@@ -106,7 +117,7 @@ class Software:
         now = p.now()
         if self.ready(d) and not q and p.cards.waiting(d):
             reply = p.cards.dispatch(d,data,mac)
-            self.live[key] = now
+            self.desktop_seen(d, now)
             return reply
         if not self.ready(d) or (self.until <= now and not q):
             self.live.pop(key,None)
@@ -114,7 +125,7 @@ class Software:
                 self.finish(key,job,'已取消')
             q.clear()
             return '',204
-        self.live[key] = now
+        self.desktop_seen(d, now)
         # The idle interval stays below the two-second key expiry even on the first press.
         wait = 160 if self.focus.get(key,0)>now or q else 500 if self.batch_focus.get(key,0)>now else 1400
         reply = dict(mac=mac,wait=wait)
@@ -122,6 +133,7 @@ class Software:
             job = q[0]
             job['sent'] = True
             job['expires'] = now+10
+            job.update(phase='下发', at=timestamp())
             reply.update(id=job['id'],kind=job['kind'],value=job['value'],path=job['path'])
         elif not q:
             reply['wall'] = bool(p.walls.command(d,mac))
@@ -163,11 +175,26 @@ class Software:
 
     def update_plan(self, actor, group):
         p = self.p
-        eligible = p.rollout.candidates(self.update_devices(group))
+        devices = self.update_devices(group)
+        eligible = p.rollout.candidates(devices)
+        progress = dict(current=0, queued=0, offline=0, active=0, failed=0, other=0)
+        for d in devices.values():
+            if d['disabled']:
+                continue
+            r = p.rollout.record(d)
+            if p.rollout.number(r.get('version')) >= p.rollout.number(p.rollout.version):
+                stage = 'current'
+            elif r.get('ticket'):
+                stage = 'active'
+            elif r.get('target') in p.rollout.packages and r.get('status')=='等待接入':
+                stage = 'queued' if p.managed(d) else 'offline'
+            else:
+                stage = 'failed' if r.get('target') in p.rollout.packages else 'other'
+            progress[stage] += 1
         roster = sorted((key, d['name'], p.rollout.record(d).get('version', ''))
                         for key, d in eligible.items())
         snapshot = json.dumps([actor, group, p.rollout.release['sha256'], roster])
-        return dict(count=len(roster), unknown=sum(not version for _, _, version in roster),
+        return dict(progress=progress, count=len(roster), unknown=sum(not version for _, _, version in roster),
                     token=hashlib.sha256(snapshot.encode()).hexdigest())
 
     def handle(self, db, actor, who, app, data, *, can_publish=False):
@@ -209,18 +236,23 @@ class Software:
                 connected = ready and self.awake(key)
                 status = ('桌面在线' if connected else '客户端离线' if not p.managed(d)
                           else '需更新至 1.4.0' if not self.supported(d) else '正在连接桌面' if ready else '忙碌')
-                # First observation of this state, not a claim about when the PC powered on.
-                if key not in self.observed or self.observed[key][0] != status:
-                    self.observed[key] = (status, timestamp())
-                note, note_at = self.last.get(key, ('', ''))
+                last = self.last.get(key)
+                note = ''
+                if last:
+                    result = last['result'] or ('等待回执' if last['sent'] else '等待接收')
+                    note = last['label']+' · '+result
                 rows.append(dict(key=k,name=d['name'],group=p.membership(d),ready=ready,
-                                 connected=connected,status=status,statusAt=self.observed[key][1],
-                                 note=note,noteAt=note_at))
+                                 connected=connected,status=status,
+                                 statusAt=d.get('desktopAt' if connected else 'beatAt', ''),
+                                 statusSource='桌面通信' if connected else '末次心跳',
+                                 note=note,noteAt=last['at'] if last else '',
+                                 noteSource=last['phase'] if last else '',
+                                 update=p.rollout.status(d,p.managed(d)) if can_publish else ''))
             batch = self.batches.get(actor,[])
             results = [j['result'] for j in batch]
             updates = None
             if can_publish:
-                updates = dict(version=p.rollout.version, groups={
+                updates = dict(version=p.rollout.version, limit=p.rollout.MAX_DOWNLOADS, groups={
                     g:self.update_plan(actor, g) for g in ('all','students','teachers','ungrouped')})
             return jsonify(rows=rows,updates=updates,revision=digest,apps=[dict(id=k,builtin=k in DEFAULTS,**v)
                        for k,v in self.catalog.items()],total=len(results),done=results.count('已执行'),
@@ -273,7 +305,8 @@ class Software:
                        value=value,path=path,label=label,sent=False,result='',
                        expires=now+(2 if kind=='key' else 22))
             self.queues[key].append(job)
-            self.last[key] = (label+' · 等待接收', timestamp())
+            job.update(phase='提交', at=timestamp())
+            self.last[key] = job
             batch.append(job)
             if target in devices:
                 self.focus[key] = now+6

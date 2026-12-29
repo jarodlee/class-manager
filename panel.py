@@ -338,7 +338,7 @@ def state():
         group=request.args.get('group','students')
         for d in group_devices(group).values():
             refresh(d)
-            rows.append(dict(routed=d.get('routed',False),enrolled=d['id'] in newcomers,last_ip=newcomers.get(d['id'],{}).get('ip',''),id=d['id'],name=d['name'],macs=d['macs'],ip=d['ip'] if online(d) else '',disabled=d['disabled'],online=online(d),managed=managed(d),note=d['note'],busy=bool(d['job']) or rollout.busy(d),version=rollout.record(d).get('version',''),update=rollout.status(d),wall=walls.report(d)))
+            rows.append(dict(routed=d.get('routed',False),enrolled=d['id'] in newcomers,last_ip=newcomers.get(d['id'],{}).get('ip',''),id=d['id'],name=d['name'],macs=d['macs'],ip=d['ip'] if online(d) else '',disabled=d['disabled'],online=online(d),managed=managed(d),note=d['note'],busy=bool(d['job']) or rollout.busy(d),version=rollout.record(d).get('version',''),update=rollout.status(d,managed(d)),wall=walls.report(d)))
             rows[-1].update(cards.metadata(d,request.local_mac))
         return jsonify(rows=rows,teacherRouters=teacher_networks() if group=='teachers' else [],
                        routerNames=wechat.router_names() if group=='teachers' else {},
@@ -464,6 +464,7 @@ def agent():
         if d['disabled']:abort(403)
         cards.heartbeat(d,data)
         d.update(beat=now(),ip=ip,uptime=up)
+        wechat.software.heartbeat(d)
         refresh(d)
         update=rollout.heartbeat(d,data,mac,ip)
         if update:return jsonify(update)

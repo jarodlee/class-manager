@@ -37,23 +37,47 @@ def save():
 def record(d):
     return records.setdefault(d['id'],{})
 
+# All callers run under panel.lock. A reservation starts at handoff, never at publish.
+MAX_DOWNLOADS = 4
+RETRY_AFTER = 12
+REQUEST_WINDOW = 48
+INSTALL_WINDOW = 240
+
 def expire(r):
-    if r.get('ticket') and time.time()-r['start']>240:
+    if not r.get('ticket'):
+        return
+    waiting = r['status']=='等待下载'
+    if time.time()-r['start'] > (REQUEST_WINDOW if waiting else INSTALL_WINDOW):
         r.pop('ticket')
-        r['status']='超时，未确认更新'
+        r['status'] = '超时，未请求安装包' if waiting else '超时，未确认更新'
         save()
+
+def capacity():
+    # Include approved older releases. Age abandoned reservations even on offline devices.
+    active = 0
+    for item in records.values():
+        if item.get('ticket'):
+            expire(item)
+            if item.get('ticket') and item['status']!='安装中':
+                active += 1
+    return active < MAX_DOWNLOADS
+
+def instruction(r):
+    return dict(action='update',id=r['ticket'],mac=r['mac'],release=packages[r['target']][0])
 
 def busy(d):
     r=record(d)
     expire(r)
     return 'ticket' in r
 
-def status(d):
+def status(d,online=False):
     r=record(d)
     expire(r)
     v=r.get('version','')
     if v=='legacy':return '旧版 · 需首次覆盖安装'
     if number(v)>=number(version):return '已是最新' if v==version else '版本较新'
+    if online and r.get('target') in packages and r.get('status')=='等待接入':
+        return '排队中'
     if r.get('target')==version:return r['status']
     if r.get('target') in packages and (r.get('ticket') or r.get('status')=='等待接入'):
         return r['target']+' · '+r['status']
@@ -89,23 +113,33 @@ def heartbeat(d,data,mac,ip):
     target=r.get('target')
     if v=='legacy' or number(v)>=number(version) or (target in packages and number(v)>=number(target)):
         r.pop('ticket',None)
-        r.pop('target',None)
+        if r.pop('target',None):
+            r['status']='已确认更新' if v!='legacy' else '旧版'
     elif r.get('ticket') and data.get('ack')==r['ticket']:
         reason=data.get('result')
         if reason=='installing':r['status']='安装中'
         else:
             r.pop('ticket')
             r['status']={'signature':'签名未通过','location':'安装目录异常','integrity':'安装包校验失败','download':'下载失败','launch':'安装任务启动失败'}.get(reason,'更新失败')
-    elif not d['job'] and target in packages and r.get('status')=='等待接入':
-        r.update(ticket=secrets.token_hex(24),start=time.time(),ip=ip,mac=mac,status='等待下载')
-        save()
-        return dict(action='update',id=r['ticket'],mac=mac,release=packages[target][0])
+    elif not d['job'] and target in packages:
+        if not r.get('ticket') and r.get('status')=='等待接入' and capacity():
+            r.update(ticket=secrets.token_hex(24),start=time.time(),ip=ip,mac=mac,
+                     status='等待下载',retried=False)
+            save()
+            return instruction(r)
+        # Recover a lost heartbeat response once. Never reissue after the first package GET.
+        if (r.get('ticket') and r['status']=='等待下载' and not r.get('retried')
+                and r['ip']==ip and r['mac']==mac and time.time()-r['start']>=RETRY_AFTER):
+            r['retried']=True
+            save()
+            return instruction(r)
     if prior!=r:save()
 
 def authorize(d,ip,mac,ticket):
     r=record(d)
     if not busy(d) or r.get('target') not in packages or r.get('ip')!=ip or r.get('mac')!=mac:return False
-    if not secrets.compare_digest(r['ticket'],ticket):return False
+    if r['status']!='等待下载' or not secrets.compare_digest(r['ticket'],ticket):return False
+    r['start']=time.time()
     r['status']='已请求安装包'
     save()
     return True

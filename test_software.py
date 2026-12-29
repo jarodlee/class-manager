@@ -69,28 +69,32 @@ with tempfile.TemporaryDirectory() as temp:
     assert mpost(command='publish',superadmin=True).status_code==403
     assert grant(True)==200 and mpost('view').json['superadmin'] is True
     assert '超级管理员' in admin.get('/wechat',**opts).text
-    assert not beat()
+    with patch('software.timestamp',return_value='2030-01-02 03:03:01'):
+        assert not beat()
     def first_pc(state):
         return next(row for row in state['rows'] if row['name']=='A1')
     version=mpost(command='state').json['revision']
     initial=first_pc(post().json)
     assert re.fullmatch(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}',initial['statusAt'])
+    assert initial['statusAt']=='2030-01-02 03:03:01' and initial['statusSource']=='末次心跳'
+    assert all(not r['statusAt'] for r in post().json['rows'] if r['name']!='A1')
     assert initial['noteAt']=='' and initial['status']=='正在连接桌面'
     assert beat()['action']=='desktop'
     assert poll(version='1.3.0').status_code==403 and poll(macs=[]).status_code==403
-    assert poll().json['mac']==mac
+    with patch('software.timestamp',return_value='2030-01-02 03:04:05'):
+        assert poll().json['mac']==mac
     old['beat']=p.now()
     p.rollout.record(old)['version']='1.3.0'
     teacher['beat']=p.now()
     p.rollout.record(teacher)['version']=p.rollout.version
-    with patch('software.timestamp',return_value='2030-01-02 03:04:05'):
-        state=post().json
+    state=post().json
     assert first_pc(state)['statusAt']=='2030-01-02 03:04:05'
     assert first_pc(state)['status']=='桌面在线'
     key=next(d['key'] for d in state['rows'] if d['name']=='A1')
     keys=sorted(d['key'] for d in state['rows'] if d['ready'])
     assert len(keys)==2 and key in keys
-    assert post('state',focus=key).status_code==200 and poll().json['wait']<250
+    with patch('software.timestamp',return_value='2030-01-02 03:04:06'):
+        assert post('state',focus=key).status_code==200 and poll().json['wait']<250
     assert post('key',target='all',value='left').status_code==409
     assert post('key',target='all',targets=keys,value='left').status_code==409
     assert post('key',target='custom',targets=keys,value='left').status_code==409
@@ -103,15 +107,34 @@ with tempfile.TemporaryDirectory() as temp:
         assert post('volume',target=key,value='50').json['count']==1
     waiting=first_pc(post().json)
     assert '等待接收' in waiting['note'] and waiting['noteAt']=='2030-01-02 03:04:06'
-    job=poll().json
+    with patch('software.timestamp',return_value='2030-01-02 03:04:06'):
+        job=poll().json
+    assert first_pc(post().json)['noteSource']=='下发'
     assert job['value']=='50'
     with patch('software.timestamp',return_value='2030-01-02 03:04:07'):
         poll(ack=job['id'],result='ok')
     for view in (post().json,mpost(command='state').json):
         row=first_pc(view)
-        assert row['statusAt']==waiting['statusAt']=='2030-01-02 03:04:05'
+        assert waiting['statusAt']=='2030-01-02 03:04:06' and waiting['noteSource']=='提交'
+        assert row['statusAt']=='2030-01-02 03:04:07' and row['statusSource']=='桌面通信'
+        assert row['noteSource']=='回执'
         assert '已执行' in row['note'] and row['noteAt']=='2030-01-02 03:04:07'
-    print('PASS: stable status and result timestamps on LAN and mobile')
+    with patch('software.timestamp',return_value='2030-01-02 03:04:09'):
+        poll()
+    row=first_pc(post().json)
+    assert row['statusAt'].endswith('04:09') and row['noteAt'].endswith('04:07')
+    with patch.object(p,'now',return_value=p.now()+26):
+        offline=first_pc(post().json)
+        assert offline['status']=='客户端离线' and offline['statusSource']=='末次心跳'
+        assert offline['statusAt']==pc['beatAt'] and offline['noteAt']==row['noteAt']
+    assert post('volume',target=key,value='100').status_code==200
+    older=poll().json
+    assert post('volume',target=key,value='mute').status_code==200
+    newer=poll(ack=older['id'],result='ok').json
+    row=first_pc(post().json)
+    assert '静音' in row['note'] and row['noteSource']=='下发'
+    poll(ack=newer['id'],result='ok')
+    print('PASS: heartbeat, desktop and command event times on LAN and mobile')
     assert post('volume',target='students',targets=[key],value='mute').json['count']==1
     job=poll().json
     poll(ack=job['id'],result='ok')
@@ -141,6 +164,7 @@ with tempfile.TemporaryDirectory() as temp:
     with patch.object(p,'now',return_value=p.now()+3):
         assert 'id' not in poll().json
     assert post().json['failed']
+    assert first_pc(post().json)['noteSource']=='到期'
     assert post('launch',target=key,value='unknown',revision=version).status_code==400
     assert post('launch',target=key,value='paint',revision=version,path='ignored').status_code==200
     paint=poll().json
@@ -199,7 +223,11 @@ with tempfile.TemporaryDirectory() as temp:
     assert p.rollout.record(old).get('target')==updates['version']
     assert not p.rollout.record(pc).get('target')
     assert mpost(**all_body).status_code==409
-    assert mpost(command='state').json['updates']['groups']['all']['count']==0
+    report=mpost(command='state').json['updates']
+    assert report['limit']==4 and report['groups']['all']['count']==0
+    stats=report['groups']['all']['progress']
+    assert sum(stats.values())==sum(not d['disabled'] for d in p.devices.values())
+    assert stats['offline'] and stats['queued'] and stats['current']
     for d in p.devices.values():
         if not d['disabled']:
             d['beat']=p.now()

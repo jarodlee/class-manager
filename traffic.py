@@ -1,4 +1,4 @@
-"""Bounded, redacted origin access events. No raw request bodies, URLs or cookies."""
+"""Bounded access events. Store exact IP only for unattributed requests. No raw request bodies, URLs or cookies."""
 import hashlib
 import hmac
 import ipaddress
@@ -101,6 +101,9 @@ class Traffic:
                     masked TEXT, source TEXT, country TEXT, actor TEXT);
                 CREATE INDEX IF NOT EXISTS traffic_time ON events(site,stamp);
             """)
+            # Old records have only masks and a source tag. Never guess a historical IP.
+            if 'visitor_ip' not in {row['name'] for row in db.execute('PRAGMA table_info(events)')}:
+                db.execute("ALTER TABLE events ADD COLUMN visitor_ip TEXT NOT NULL DEFAULT ''")
             db.execute('INSERT OR IGNORE INTO meta VALUES (?,?,?)',
                        (self.site, int(time.time()), secrets.token_bytes(32)))
             self.since, self.salt = db.execute('SELECT since,salt FROM meta WHERE site=?', (self.site,)).fetchone()
@@ -125,11 +128,11 @@ class Traffic:
             return response
         try:
             self.write(response.status_code)
-        except Exception:
+        except Exception as exc:
             # Logging must not make a successful command look like a failure.
             self.dropped += 1
             if self.dropped in (1, 100, 1000):
-                logging.warning('Access log write failed. Dropped %d events', self.dropped)
+                logging.warning('Access log write failed (%s). Dropped %d events', type(exc).__name__, self.dropped)
         return response
 
     def write(self, status):
@@ -152,8 +155,8 @@ class Traffic:
         tag = hmac.new(self.salt, ip.encode(), hashlib.sha256).hexdigest()[:16] if ip else ''
         with closing(self.connect()) as db, db:
             inserted = db.execute('''INSERT INTO events(site,stamp,method,route,operation,status,ms,kind,reason,
-                          masked,source,country,actor) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-                       (self.site,now,method,route,op,status,elapsed,kind,reason,masked,tag,country,actor))
+                          masked,source,country,actor,visitor_ip) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                       (self.site,now,method,route,op,status,elapsed,kind,reason,masked,tag,country,actor,'' if actor else ip))
             if now-self.last_clean >= 60 or inserted.lastrowid % 500 == 0:
                 self.clean(db, now)
 
@@ -171,7 +174,7 @@ class Traffic:
         for bucket, hits, review in db.execute("SELECT (stamp-?)/?, count(*), sum(kind='review')"+
                                                 clause+' GROUP BY 1', (lower,step,*params)):
             series[bucket][1:] = [hits,review]
-        top = [dict(row) for row in db.execute("""SELECT masked,country,substr(source,1,5) AS tag,
+        top = [dict(row) for row in db.execute("""SELECT masked,country,max(visitor_ip) AS ip,substr(source,1,5) AS tag,
                     count(*) AS hits,sum(kind='review') AS review"""+clause+
                     " GROUP BY source ORDER BY hits DESC LIMIT 5", params)]
         return dict(totals, series=series, top=top, stamp=now)
@@ -190,7 +193,7 @@ class Traffic:
             if not summary or now-summary['stamp'] >= 10:
                 summary = self.cached[window] = self.summarize(db, window, now)
             rows = db.execute("""SELECT id,stamp,method,route,operation,status,ms,kind,reason,
-                       masked,substr(source,1,5) AS tag,country,actor FROM events
+                       masked,visitor_ip AS ip,substr(source,1,5) AS tag,country,actor FROM events
                        WHERE site=? AND stamp>=?""" + FILTERS[mode] + ' ORDER BY id DESC LIMIT 100',
                        (self.site, now-WINDOWS[window][0]+1)).fetchall()
             return jsonify(site=self.site, since=self.since, now=now, dropped=self.dropped,

@@ -34,6 +34,7 @@
 #soft #slist .srecord+.srecord{margin-top:4px;color:#345572}
 #soft #slist time{font-variant-numeric:tabular-nums;font-size:12px;white-space:nowrap;color:#536c86}
 #soft .stimeHint{font-size:12px;color:#536c86;margin:8px 0 2px}
+#soft #updateProgress{white-space:pre-line;color:#24527b;line-height:1.75}
 #soft #snote{white-space:pre-line;max-height:180px;overflow:auto}
 @media(max-width:740px){ #soft .smain{display:block}#soft .scard{padding:14px}#soft .shero{gap:6px;padding:14px}#soft h2{font-size:18px}#soft .sapps{grid-template-columns:repeat(2,minmax(0,1fr))}#soft .sapps i{flex-basis:26px;line-height:27px}#soft .sapps button{font-size:14px;gap:5px;padding:8px 5px}}
 #soft #updateGroup{flex:1;min-width:120px;width:auto;margin:0;height:44px}
@@ -91,7 +92,8 @@
 <select id="updateGroup" aria-label="更新分组"><option value="">选择更新分组</option><option value="all">所有电脑</option><option value="students">学生电脑</option><option value="teachers">教师电脑</option><option value="ungrouped">未分组</option></select>
 <button id="publish" class="sprimary" disabled>下发更新</button>
 </div>
-<p id="updateInfo"></p><p>离线电脑下次接入时检查更新。只重启客户端，不重启电脑。</p>
+<p id="updateInfo"></p><p id="updateProgress" aria-live="polite"></p>
+<p>按批下载，离线电脑接入后再排队。只重启客户端，不重启电脑。</p>
 <div class="sstate" id="updateResult" role="status"></div>
 </div>
 <details class="scard"><summary>软件路径管理 · 超级管理员</summary>
@@ -102,7 +104,7 @@
 <div class="srow"><button id="ssave" class="sprimary">保存路径</button><button id="sremove" class="sremove" hidden>移除</button></div>
 <p role="status" id="scatalogMsg"></p>
 </details>
-<details class="scard"><summary>客户端状态与执行结果</summary><p class="stimeHint">北京时间 · 状态首次检测时间和结果记录时间</p><div id="slist"></div></details>
+<details class="scard"><summary>客户端状态与执行结果</summary><p class="stimeHint">北京时间 · 通信时间取自服务器实际收报。回执时间对应下方操作，离线时保留末次心跳。</p><div id="slist"></div></details>
 </div></div></div>
 <script data-cfasync="false" {% if handheld %}nonce="{{nonce}}"{% endif %}>
 (()=>{
@@ -199,6 +201,9 @@ function drawUpdate(){
  get('updatePanel').hidden=!info;
  publish.disabled=busy||!plan?.count||!pollAt;
  set('newVersion',info?'v'+info.version:'');
+ const counts=(plan||info?.groups.all)?.progress;
+ set('updateProgress',counts?(plan?groups[updateGroup.value]:'所有电脑')+' · 最多同时下载 '+info.limit+' 台\n已是最新 '+counts.current+' · 排队 '+counts.queued+' · 更新中 '+counts.active+
+   '\n待接入 '+counts.offline+' · 异常 '+counts.failed+' · 未登记 '+counts.other:'');
  set('updateInfo',plan?'可登记 '+plan.count+' 台'+(plan.unknown?'，含 '+plan.unknown+' 台未上报版本':''):'');
 }
 updateGroup.onchange=()=>{set('updateResult','');drawUpdate()};
@@ -258,14 +263,20 @@ function display(){
  const results=get('slist');results.replaceChildren();
  for(const r of rows){
   const item=document.createElement('div');
-  for(const [text,at] of [[r.name+' · '+r.status,r.statusAt],[r.note,r.noteAt]]){
+  for(const [text,at,source] of [[r.name+' · '+r.status,r.statusAt,r.statusSource],[r.note,r.noteAt,r.noteSource]]){
    if(!text)continue;
    const line=document.createElement('div');line.className='srecord';line.textContent=text;
    if(at){
     const time=document.createElement('time');time.dateTime=at.replace(' ','T')+'+08:00';
-    time.textContent=at;line.append(time)
+    time.textContent=source+' · '+at;line.append(time)
+   }else{
+    const empty=document.createElement('small');empty.textContent='本次启动后暂无心跳';line.append(empty)
    }
    item.append(line)
+  }
+  if(r.update&&!['已是最新','版本较新'].includes(r.update)){
+   const detail=document.createElement('div');detail.textContent='客户端更新 · '+r.update;
+   item.append(detail)
   }
   results.append(item)
  }

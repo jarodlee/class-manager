@@ -40,7 +40,7 @@
 #tr .meta{margin-top:8px}
 @media(max-width:900px){
  #tr .entry{grid-template-columns:112px 44px 1fr;gap:5px 9px}
- #tr .entry .addr{grid-column:1/3}#tr .entry .ms{grid-row:1;grid-column:3}
+ #tr .entry .addr{grid-column:1/3}#tr .entry .visitor{grid-column:1/-1;font-variant-numeric:tabular-nums}#tr .entry .ms{grid-row:1;grid-column:3}
  #tr .entry strong{grid-column:1/-1}
 }
 @media(max-width:760px){
@@ -68,7 +68,7 @@
   <div class="panel"><h3>响应状态</h3><div id="trStatus"></div></div>
  </div>
  <div class="panel">
-  <div class="flex"><h3>主要来源</h3><small>按请求量排列 · 地址已脱敏</small></div>
+  <div class="flex"><h3>主要来源</h3><small>按请求量排列 · 未署名请求显示完整 IP</small></div>
   <div id="trSources"></div>
  </div>
  <details id="trEdge" class="panel" hidden><summary>Cloudflare 历史快照</summary><div id="trHistory"></div></details>
@@ -150,7 +150,7 @@
      $('History').append(node('p',e.description))
    }
  }
- function source(r){return [r.country,r.masked,r.tag?'#'+r.tag:''].filter(Boolean).join(' ')}
+ function source(r){return [r.country,r.ip||r.masked,r.tag?'#'+r.tag:''].filter(Boolean).join(' ')}
  function stream(m){
    if(paused)return;
    const key=filter.value+'-'+range.value+'-'+m.rows.length+'-'+(m.rows[m.rows.length-1]?.id||0);
@@ -164,14 +164,15 @@
      const title=node('strong',r.method+' '+r.route+(r.operation?' · '+r.operation:''));
      if(r.reason)title.append(node('span',r.reason,'why'));
      line.append(node('time',date(r.stamp)),node('b',String(r.status),r.status>=500?'danger':r.status>=400?'bad':''),
-       title,node('span',source(r),'addr'),node('span',r.actor||'未识别'),node('span',r.ms+' ms','ms'));frag.append(line)
+       title,node('span',r.ip?[r.country,r.tag?'#'+r.tag:''].filter(Boolean).join(' '):source(r),'addr'),
+       node('span',r.actor||r.ip||(r.tag?'旧记录 · 仅网段':'未提供 IP'),r.ip?'visitor':''),node('span',r.ms+' ms','ms'));frag.append(line)
    }
    if(!m.rows.length)frag.append(node('div','当前筛选下暂无请求','empty'));
    log.replaceChildren(frag);
    const anchor=first&&Array.from(log.children).find(x=>x.dataset.event===first.dataset.event);
    if(following)log.scrollTop=log.scrollHeight;
    else if(anchor)log.scrollTop+=anchor.getBoundingClientRect().top-offset;
-   $('Info').textContent='显示最新 '+m.rows.length+' 条 · 新记录在底部 · # 标识区分同一网段的来源。'
+   $('Info').textContent='显示最新 '+m.rows.length+' 条 · 新记录在底部 · 未署名请求显示完整 IP，旧记录仅保留网段。'
  }
  function live(){
    $('Live').textContent=paused?'已暂停':following?'● 每 3 秒更新':'正在回看';

@@ -217,7 +217,7 @@ $('ok').onclick=async()=>{dlg.close();pending=true;draw();try{let r=await post('
 function clientState(d){
  if(!d.version)return 'missing';
  if(['已是最新','版本较新'].includes(d.update))return 'current';
- if(['等待下载','已请求安装包','安装中'].includes(d.update))return 'updating';
+ if(['排队中','等待下载','已请求安装包','安装中'].includes(d.update))return 'updating';
  return 'upgrade'
 }
 function clientLabel(d){

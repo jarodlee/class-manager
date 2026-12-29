@@ -48,7 +48,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert data['summary']['review']==6
     assert sum(x[1] for x in data['summary']['series'])==8
     assert all(r['masked']=='203.0.113.*' and r['country']=='CN' for r in data['rows'])
-    assert 'PRIVATE' not in read().text and '203.0.113.54' not in read().text
+    assert 'PRIVATE' not in read().text
+    assert all(row['ip']=='203.0.113.54' and not row['actor'] for row in data['rows'])
+    assert data['summary']['top'][0]['ip']=='203.0.113.54'
     assert len(read('?filter=important').json['rows'])==7
     assert len(read('?filter=errors').json['rows'])==6
     assert any(r['reason']=='疑似探测' for r in read('?filter=review').json['rows'])
@@ -69,20 +71,28 @@ with tempfile.TemporaryDirectory() as tmp:
     result=call('traffic')
     assert result.status_code==200 and result.json['rows']==before==read().json['rows']
     assert before[-1]['actor']=='管理员甲' and before[-1]['masked']=='2001:db8:2::/48'
+    assert before[-1]['ip']=='' and '2001:db8:2::42' not in result.text
     assert 'PRIVATE' not in result.text and code not in result.text
+    assert phone.get('/',base_url=origin,headers=headers).status_code==200
+    assert call('traffic').json['rows'][-1]['ip']=='2001:db8:2::42'
+    phone.get('/',base_url=origin,headers={**headers,'CF-Connecting-IP':'invalid'})
+    assert read().json['rows'][-1]['ip']==''
     assert call('traffic',window=[]).status_code==400
     grant(False)
     assert call('traffic').status_code==403
     # A non-proxy peer must not be able to choose the logged IP.
     phone.get('/',base_url=origin,headers=headers,environ_base={'REMOTE_ADDR':'198.51.100.11'})
-    assert read().json['rows'][-1]['masked']=='198.51.100.*'
+    assert read().json['rows'][-1]['ip']=='198.51.100.11'
     for i in range(101):
         call('view')
     rows=read().json['rows']
     assert len(rows)==100 and rows[0]['id']<rows[-1]['id']
     with patch.object(log,'write',side_effect=sqlite3.OperationalError('busy')):
         assert call('view').status_code==200 and log.dropped==1
+    with closing(log.connect()) as db, db:
+        db.execute('ALTER TABLE events DROP COLUMN visitor_ip')
     restored=traffic.Traffic(root, origin)
+    assert all(not r['ip'] for r in read().json['rows'])
     assert restored.salt==log.salt
     with closing(log.connect()) as db, db:
         with patch.object(traffic,'LIMIT',10):
@@ -90,4 +100,4 @@ with tempfile.TemporaryDirectory() as tmp:
             assert db.execute('SELECT count(*) FROM events').fetchone()[0]==10
         log.clean(db,int(time.time())+traffic.WEEK+1)
         assert not db.execute('SELECT count(*) FROM events').fetchone()[0]
-    print('PASS: origin analytics, denied paths, masking, summary, roles, retention, failure isolation')
+    print('PASS: origin analytics, denied paths, unattributed IPs, migration, summary, roles, retention, failure isolation')
