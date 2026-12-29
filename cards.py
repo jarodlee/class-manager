@@ -30,13 +30,18 @@ def add_marks(image, operator, timestamp):
             continue
     else:
         font = ImageFont.load_default(size=size)
-    for bottom, text in ((False, operator), (True, stamp(timestamp))):
+
+    def label(text, max_width):
         left, top, right, base = font.getbbox(text)
         mark = Image.new('RGB', (right-left+16, base-top+12), '#101d2c')
         ImageDraw.Draw(mark).text((8-left, 6-top), text, font=font, fill='white')
-        mark.thumbnail((image.width, image.height//3))
-        origin = (image.width-mark.width, image.height-mark.height) if bottom else (0, 0)
-        image.paste(mark, origin)
+        mark.thumbnail((max_width, image.height//3))
+        return mark
+
+    clock = label(stamp(timestamp), image.width//2)
+    clock_x = image.width - clock.width
+    image.paste(clock, (clock_x, 0))
+    image.paste(label(operator, clock_x - 8), (0, 0))
 
 
 class Cards:

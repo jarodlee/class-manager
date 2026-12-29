@@ -76,8 +76,8 @@ with tempfile.TemporaryDirectory() as tmp:
     previous=path.read_bytes()
     im=Image.open(io.BytesIO(previous))
     assert im.getpixel((1,1))[0]<80 and im.getpixel((400,100))[0]>220
-    assert im.getpixel((958,538))[0]<80 and im.getpixel((1,538))[0]>220
-    assert im.getpixel((958,1))[0]>220
+    assert im.getpixel((958,538))[0]>220 and im.getpixel((1,538))[0]>220
+    assert im.getpixel((958,1))[0]<80
     assert p.cards.metadata(d,True)['shot']['time']
     thumb=command('thumbnail').json
     assert Image.open(io.BytesIO(base64.b64decode(thumb['jpeg']))).width==420
@@ -152,6 +152,15 @@ with tempfile.TemporaryDirectory() as tmp:
     assert len(set(task['id'] for task in p.cards.pending.values()))==2
     job=desktop().json['id']
     from cards import add_marks
+    for width,height in ((1280,720),(320,640),(64,64)):
+        sample=Image.new('RGB',(width,height),'white')
+        add_marks(sample,'管理员姓名'*4,0)
+        top=sample.crop((0,0,width,1))
+        white=(255,255,255)
+        assert top.getpixel((0,0))!=white and top.getpixel((width-1,0))!=white
+        assert any(top.crop((x,0,x+8,1)).getcolors()==[(8,white)] for x in range(width-7))
+        assert sample.crop((0,height//2,width,height)).getcolors()==[(width*(height//2),white)]
+    print('PASS: top corner labels stay separate and both lower corners remain clear')
     with patch('cards.add_marks',wraps=add_marks) as marks:
         assert desktop('snapshot',id=job,result='ok',operator='forged',jpeg=jpeg('white')).status_code==200
         assert marks.call_args.args[1]=='老师'
