@@ -39,6 +39,7 @@ class Software:
             self.catalog.update(json.loads(self.file.read_text()))
         self.until = 0
         self.live, self.focus, self.retry = {}, {}, {}
+        self.batch_focus = {}
         self.queues = defaultdict(list)
         self.last = {}
         self.batches = {}
@@ -103,7 +104,9 @@ class Software:
             q.clear()
             return '',204
         self.live[key] = now
-        reply = dict(mac=mac,wait=160 if self.focus.get(key,0)>now or q else 2200)
+        # The idle interval stays below the two-second key expiry even on the first press.
+        wait = 160 if self.focus.get(key,0)>now or q else 500 if self.batch_focus.get(key,0)>now else 1400
+        reply = dict(mac=mac,wait=wait)
         if q and not q[0]['sent']:
             job = q[0]
             job['sent'] = True
@@ -143,9 +146,13 @@ class Software:
         self.catalog = info
         return label
 
+    def update_devices(self, group):
+        # Only software updates have this extra scope. Power and wallpaper keep their group boundaries.
+        return self.p.devices if group=='all' else self.p.group_devices(group)
+
     def update_plan(self, actor, group):
         p = self.p
-        eligible = p.rollout.candidates(p.group_devices(group))
+        eligible = p.rollout.candidates(self.update_devices(group))
         roster = sorted((key, d['name'], p.rollout.record(d).get('version', ''))
                         for key, d in eligible.items())
         snapshot = json.dumps([actor, group, p.rollout.release['sha256'], roster])
@@ -167,8 +174,9 @@ class Software:
                 abort(409)
             if not plan['count']:
                 return jsonify(count=0)
-            count = p.rollout.publish(p.group_devices(group))
-            self.bridge.log(db, app, who, f"下发更新 · {p.labels[group]} · {p.rollout.version} · {count} 台")
+            count = p.rollout.publish(self.update_devices(group))
+            scope = '所有电脑' if group=='all' else p.labels[group]
+            self.bridge.log(db, app, who, f"下发更新 · {scope} · {p.rollout.version} · {count} 台")
             return jsonify(count=count)
         if action=='configure':
             if data.get('revision')!=digest:
@@ -197,7 +205,7 @@ class Software:
             updates = None
             if can_publish:
                 updates = dict(version=p.rollout.version, groups={
-                    g:self.update_plan(actor, g) for g in ('students','teachers','ungrouped')})
+                    g:self.update_plan(actor, g) for g in ('all','students','teachers','ungrouped')})
             return jsonify(rows=rows,updates=updates,revision=digest,apps=[dict(id=k,builtin=k in DEFAULTS,**v)
                        for k,v in self.catalog.items()],total=len(results),done=results.count('已执行'),
                        pending=results.count(''),failed=[j['device']+' · '+j['result'] for j in batch
@@ -213,22 +221,29 @@ class Software:
             path = self.catalog[value]['path']
             if path and not valid_path(path):
                 abort(400)
-        elif kind=='key' and value in ARROWS and target in devices:
+        elif kind=='key' and value in ARROWS:
             label = '方向键 '+ARROWS[value]
-        elif kind=='volume' and value in LEVELS and target=='all':
+        elif kind=='volume' and value in LEVELS:
             label = '音量 '+LEVELS[value]
         else:
             abort(400)
+        requested = data.get('targets')
         if target in devices:
             targets = [(target,devices[target])]
+        elif target=='custom':
+            if not isinstance(requested,list) or not requested or not all(isinstance(k,str) for k in requested):
+                abort(400)
+            if len(set(requested))!=len(requested) or any(k not in devices for k in requested):
+                abort(409)
+            targets = [(k,devices[k]) for k in requested]
         elif target in ('all','students','teachers','ungrouped'):
             targets = [(k,d) for k,d in devices.items() if target=='all' or p.membership(d)==target]
         else:
             abort(400)
-        selected = [(k,d) for k,d in targets if self.ready(d)]
-        if target not in devices and data.get('targets') != sorted(k for k,d in selected):
+        selected = [(k,d) for k,d in targets if self.ready(d) and (kind!='key' or self.awake(d['id']))]
+        if target not in devices and requested != sorted(k for k,d in selected):
             abort(409)
-        if not selected or (kind=='key' and not self.awake(selected[0][1]['id'])):
+        if not selected:
             abort(409)
         for _,d in selected:
             self.expire(d['id'])
@@ -246,8 +261,15 @@ class Software:
             batch.append(job)
             if target in devices:
                 self.focus[key] = now+6
+            elif kind=='key':
+                self.batch_focus[key] = now+6
         self.batches[actor] = batch
-        detail = label+' · '+(selected[0][1]['name'] if target in devices else
-                              ('全部电脑' if target=='all' else p.labels[target]))+f' · {len(selected)} 台'
+        if target in devices:
+            scope = selected[0][1]['name']
+        elif target=='custom':
+            scope = '自选 · '+'、'.join(d['name'] for _,d in selected)
+        else:
+            scope = '所有电脑' if target=='all' else p.labels[target]
+        detail = f'{label} · {scope} · {len(selected)} 台'
         self.bridge.log(db,app,who,detail)
         return jsonify(count=len(selected))

@@ -36,33 +36,55 @@
 #soft #publish{padding-inline:18px}
 #soft #newVersion{color:#145cb4;font-size:14px;font-weight:600}
 #soft .updateControls{margin:12px 0 8px}#soft #updateInfo{color:#253e58;font-weight:550;margin-bottom:4px}
+#soft .scope{margin:14px 0 0}
+#soft .scope h3 label{font:inherit;margin:0}
+#soft .scope select{margin:0;max-width:420px;flex:1;min-width:min(230px,100%)}
+#soft #stargetInfo{margin-top:8px}
+#soft #pickList{max-height:275px;overflow:auto;overscroll-behavior:contain;margin-top:8px}
+#soft .pickGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(118px,100%),1fr));gap:6px;margin:5px 0 13px}
+#soft .pickGrid button{display:flex;text-align:left;align-items:center;gap:6px;min-width:0}
+#soft .pickGrid button::before{content:'';border:1px solid #acbfd3;border-radius:5px;flex:0 0 17px;height:17px;text-align:center;line-height:17px}
+#soft .pickGrid [aria-pressed=true]{background:#e8f2ff;border-color:#69a0e5}
+#soft .pickGrid [aria-pressed=true]::before{content:'✓';background:#165cb5;border-color:#165cb5;color:white}
+#soft #picker{padding-top:12px}
+#soft #picker .srow button{font-size:14px;padding:6px 10px}
+#soft #skeyInfo,#soft #svolCount{color:#165cb5}
 </style>
 <div id="soft" {% if handheld %}hidden{% endif %}>
 <div class="shero"><div><h2>软件控制</h2><small>需客户端 1.4.0 及以上，并已登录 Windows</small></div><div><b id="sonline">—</b> <small>桌面在线</small></div></div>
 <div class="sstate" id="snote" role="status" aria-live="polite">正在读取客户端…</div>
+<div class="scard scope">
+<div class="srow"><h3><label for="starget">控制范围</label></h3><select id="starget"><option value="">请选择目标</option></select></div>
+<p id="stargetInfo"></p>
+<div id="picker" hidden>
+<div class="srow"><strong id="pickCount"></strong><div><button id="clearPick">清空</button> <button id="foldPick" aria-controls="pickList" aria-expanded="true">收起名单</button></div></div>
+<p id="pickNames"></p>
+<div id="pickList"></div>
+</div>
+</div>
 <div class="smain">
 <div>
 <div class="scard">
-<h3>启动软件</h3><label>选择电脑或分组<select id="starget"><option value="">请选择目标</option></select></label>
-<p id="stargetInfo"></p>
+<h3>启动软件</h3>
 <div id="sapps" class="sapps"></div>
 <div id="sresult" class="sstate" aria-live="polite"></div>
 </div>
-<div class="scard"><h3>方向键</h3><small>每次点击只作用于所选电脑的当前窗口。</small>
+<div class="scard"><div class="srow"><h3>方向键</h3><small id="skeyInfo"></small></div>
+<small>发送到桌面在线电脑的当前窗口。批量操作首次确认后可连续按键。</small>
 <div class="pad">
 <button aria-label="上" data-key="up">↑</button><button aria-label="左" data-key="left">←</button>
-<span id="spadName">请选择单台</span><button aria-label="右" data-key="right">→</button><button aria-label="下" data-key="down">↓</button>
+<span id="spadName">请选择</span><button aria-label="右" data-key="right">→</button><button aria-label="下" data-key="down">↓</button>
 </div></div>
 </div>
 <div>
-<div class="scard"><div class="srow"><h3>所有电脑音量</h3><small id="svolCount"></small></div>
-<p>独立于上方选择，覆盖所有分组。50% 和最大音量会解除静音。</p>
+<div class="scard"><div class="srow"><h3>音量控制</h3><small id="svolCount"></small></div>
+<p>跟随上方控制范围。50% 和最大音量会解除静音。</p>
 <div class="vol"><button data-level="mute">静音</button><button data-level="50">50%</button><button data-level="100">最大音量</button></div>
 </div>
 <div class="scard" id="updatePanel" hidden>
 <div class="srow"><h3>客户端更新</h3><span id="newVersion"></span></div>
 <div class="srow updateControls">
-<select id="updateGroup" aria-label="更新分组"><option value="">选择更新分组</option><option value="students">学生电脑</option><option value="teachers">教师电脑</option><option value="ungrouped">未分组</option></select>
+<select id="updateGroup" aria-label="更新分组"><option value="">选择更新分组</option><option value="all">所有电脑</option><option value="students">学生电脑</option><option value="teachers">教师电脑</option><option value="ungrouped">未分组</option></select>
 <button id="publish" class="sprimary" disabled>下发更新</button>
 </div>
 <p id="updateInfo"></p><p>离线电脑下次接入时检查更新。只重启客户端，不重启电脑。</p>
@@ -83,10 +105,71 @@
 'use strict';
 const phone={{ 'true' if handheld else 'false' }}, get=id=>document.getElementById(id);
 const root=get('soft'), selector=get('starget'), editor=get('sprogram'), note=get('snote');
-const groups={all:'全部电脑',students:'学生电脑',teachers:'教师电脑',ungrouped:'未分组'};
+const groups={all:'所有电脑',students:'学生电脑',teachers:'教师电脑',ungrouped:'未分组'};
 let active=!phone, state=null, loading=false, epoch=0, busy=false, catalog='', listHash='', warning='', pollAt=0;
 const one=()=>state?.rows.find(d=>d.key===selector.value);
-const targets=key=>(state?.rows||[]).filter(r=>r.ready&&(key==='all'||key===r.key||key===r.group));
+const picked=new Set();
+let pickHash='',selectionId=0,armed='',armedUntil=0;
+const scopeName=key=>groups[key]||(key==='custom'?'自选电脑':one()?.name||'未选择');
+const members=key=>(state?.rows||[]).filter(r=>key==='custom'?picked.has(r.key):key==='all'||key===r.key||key===r.group);
+const targets=(key,command)=>members(key).filter(r=>command==='key'?r.connected:r.ready);
+const signature=rows=>JSON.stringify(rows.map(r=>[r.key,r.name,r.group]).sort());
+function disarm(){selectionId++;armed='';armedUntil=0}
+function changed(){
+ disarm();warning='';
+ if(state)display();
+}
+function drawPicker(rows){
+ const custom=selector.value==='custom';
+ get('picker').hidden=!custom;
+ if(!custom)return;
+ const available=new Set(rows.map(d=>d.key));
+ for(const key of picked)if(!available.has(key))picked.delete(key);
+ const hash=JSON.stringify(rows.map(d=>[d.key,d.group,d.name]));
+ const list=get('pickList');
+ if(pickHash!==hash){
+  pickHash=hash;list.replaceChildren();
+  for(const group of ['students','teachers','ungrouped']){
+   const entries=rows.filter(d=>d.group===group);
+   if(!entries.length)continue;
+   const head=document.createElement('div'),name=document.createElement('strong'),all=document.createElement('button');
+   name.textContent=groups[group];head.className='srow';all.dataset.pickGroup=group;
+   all.onclick=()=>{
+    const clear=entries.every(d=>picked.has(d.key));
+    for(const d of entries)clear?picked.delete(d.key):picked.add(d.key);
+    changed()
+   };
+   head.append(name,all);
+   const grid=document.createElement('div');grid.className='pickGrid';
+   for(const d of entries){
+    const button=document.createElement('button');
+    button.dataset.pick=d.key;button.textContent=d.name;
+    button.onclick=()=>{picked.has(d.key)?picked.delete(d.key):picked.add(d.key);changed()};
+    grid.append(button)
+   }
+   list.append(head,grid)
+  }
+ }
+ for(const btn of list.querySelectorAll('[data-pick]')){
+  const d=rows.find(x=>x.key===btn.dataset.pick);
+  btn.setAttribute('aria-pressed',String(picked.has(d.key)));
+  btn.title=d.status;btn.setAttribute('aria-label',d.name+' · '+d.status);
+  btn.style.opacity=d.ready?'1':'.58'
+ }
+ for(const btn of list.querySelectorAll('[data-pick-group]')){
+  const group=rows.filter(r=>r.group===btn.dataset.pickGroup);
+  btn.textContent=group.every(d=>picked.has(d.key))?'取消整组':'选中整组'
+ }
+ set('pickCount','已选 '+picked.size+' 台');get('clearPick').disabled=!picked.size;
+ const names=members('custom').map(r=>r.name);
+ set('pickNames',names.length?names.slice(0,6).join('、')+(names.length>6?' 等':''):'点击电脑名称勾选，浅色表示暂不可用。');
+}
+function foldPicker(fold){
+ get('pickList').hidden=fold;get('foldPick').setAttribute('aria-expanded',String(!fold));
+ set('foldPick',fold?'展开名单':'收起名单');
+}
+get('foldPick').onclick=()=>foldPicker(!get('pickList').hidden);
+get('clearPick').onclick=()=>{foldPicker(false);picked.clear();changed()};
 const set=(id,msg)=>{get(id).textContent=msg};
 function say(text,bad=false){note.textContent=text;note.classList.toggle('bad',bad)}
 async function request(params){
@@ -120,7 +203,7 @@ publish.onclick=async()=>{
  if(!active||busy||!plan?.count)return;
  if(!pollAt||Date.now()-pollAt>9000){set('updateResult','正在刷新，请核对后再操作。');refresh();return}
  const label=groups[group]+' · v'+info.version;
- if(!confirm(label+'\n确认向该组 '+plan.count+' 台电脑下发更新？'+
+ if(!confirm(label+'\n确认向所选范围内的 '+plan.count+' 台电脑下发更新？'+
     (plan.unknown?'\n其中 '+plan.unknown+' 台尚未上报版本，接入后再检查。':'')+
     '\n离线电脑下次接入时检查。只重启客户端，不重启电脑。'))return;
  busy=true;updateGroup.disabled=true;drawUpdate();
@@ -138,7 +221,8 @@ function display(){
  const newHash=JSON.stringify(rows.map(d=>[d.key,d.name,d.status,d.group]));
  if(newHash!==listHash){
   listHash=newHash;selector.replaceChildren(new Option('请选择目标',''));
-  const batch=document.createElement('optgroup');batch.label='批量启动';
+  const batch=document.createElement('optgroup');batch.label='批量控制';
+  batch.append(new Option('自选多台 · 可跨组','custom'));
   for(const [k,label] of Object.entries(groups))batch.append(new Option(label+' · 可下发 '+targets(k).length+' 台',k));
   selector.append(batch);
   for(const k of ['students','teachers','ungrouped']){
@@ -158,12 +242,15 @@ function display(){
   }
   editor.value=saved;if(editor.selectedIndex<0)editor.value='';loadEntry()
  }
- const d=one(), count=targets(selector.value).length, total=targets('all').length;
- set('stargetInfo',d?(d.note||(d.connected?'':d.status)):selector.value?'可下发 '+count+' 台，离线、旧版和忙碌设备将跳过。':'选择单台电脑后可使用方向键。');
- set('spadName',d?d.name:'请选择单台');set('svolCount','可下发 '+total+' 台');
- root.querySelectorAll('[data-app]').forEach(b=>b.disabled=!count||busy);
- root.querySelectorAll('[data-level]').forEach(b=>b.disabled=!total||busy);
- root.querySelectorAll('[data-key]').forEach(b=>b.disabled=!d?.connected);
+ drawPicker(rows);
+ const d=one(),scope=selector.value,count=targets(scope).length,total=targets('all').length;
+ const desktops=targets(scope,'key'), n=desktops.length;
+ if(armed&&armed!==signature(desktops))disarm();
+ set('stargetInfo',d?(d.note||d.status):scope?'共 '+members(scope).length+' 台 · 可用 '+count+' 台 · 桌面在线 '+n+' 台':'请选择单台、自选多台或分组。启动软件、方向键和音量共用此范围。');
+ set('spadName',d?d.name:scope?n+' 台':'请选择');
+ set('skeyInfo',scopeName(scope)+' · '+n+' 台');set('svolCount',scopeName(scope)+' · '+count+' 台');
+ root.querySelectorAll('[data-app],[data-level]').forEach(b=>b.disabled=!count||busy);
+ root.querySelectorAll('[data-key]').forEach(b=>b.disabled=!n||busy);
  const results=get('slist');results.replaceChildren();
  for(const r of rows){
   const item=document.createElement('div');item.textContent=[r.name,r.status,r.note].filter(Boolean).join(' · ');results.append(item)
@@ -196,39 +283,43 @@ let chain=Promise.resolve(),buffered=0;
 async function send(command,value,label){
  if(!state||!active||busy)return;
  if(!pollAt||Date.now()-pollAt>9000){say('正在刷新，请核对后再操作。');refresh();return}
- const key=command==='volume'?'all':selector.value,rows=targets(key),bulk=key in groups;
+ const key=selector.value,rows=targets(key,command),bulk=key in groups||key==='custom';
  if(!rows.length)return;
  const body={command,target:key,value,revision:catalog};
+ const roster=signature(rows);
  if(bulk){
-  if(command==='key')return;
   body.targets=rows.map(d=>d.key).sort();
-  const title=command==='volume'?'音量设为'+label:'打开 '+label;
-  if(!confirm(groups[key]+' · '+title+'\n共 '+rows.length+' 台\n'+rows.map(d=>d.name).join('、')))return
+  const title=command==='key'?'方向键 '+label:command==='volume'?'音量设为'+label:'打开 '+label;
+  const extra=command==='key'?'\n接下来 30 秒可向同一批电脑连续发送方向键。':'';
+  if(command!=='key'||armed!==roster||Date.now()>=armedUntil){
+   if(!confirm(scopeName(key)+' · '+title+'\n共 '+rows.length+' 台'+extra+'\n'+rows.map(d=>d.name).join('、')))return;
+   if(command==='key'){armed=roster;armedUntil=Date.now()+30000}
+  }
  }
- warning='';const token=epoch;
+ warning='';const token=epoch,selection=selectionId;
  const execute=async()=>{
-  if(!active||token!==epoch)return;
+  if(!active||token!==epoch||selection!==selectionId||document.hidden)return;
   try{
    const result=await request(body);
-   if(token!==epoch)return;
+   if(token!==epoch||selection!==selectionId)return;
    set('sresult','已提交 '+result.count+' 台 · 等待客户端反馈');refresh()
-  }catch(e){warning=e.message;say(warning,true)}
+  }catch(e){if(command==='key')disarm();warning=e.message;say(warning,true)}
  };
  if(command==='key'){
   if(buffered>=6){say('操作过快，请稍后重试。',true);return}
   buffered++;const ts=Date.now();
-  chain=chain.then(()=>Date.now()-ts<1300&&selector.value===key?execute():say('过期按键已取消。')).finally(()=>buffered--);
+  chain=chain.then(()=>Date.now()-ts<1300&&selector.value===key&&signature(targets(key,command))===roster?execute():say('过期按键已取消。')).finally(()=>buffered--);
  }else{
-  busy=true;try{await execute()}finally{busy=false}
+  busy=true;try{await execute()}finally{busy=false;if(state)display()}
  }
 }
-selector.onchange=()=>{warning='';if(state)display();refresh()};
+selector.onchange=()=>{foldPicker(false);changed();refresh()};
 editor.onchange=loadEntry;get('ssave').onclick=()=>configure(false);get('sremove').onclick=()=>configure(true);
 root.querySelectorAll('[data-key]').forEach(b=>b.onclick=()=>send('key',b.dataset.key,b.textContent));
 root.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>send('volume',b.dataset.level,b.textContent));
 if(phone){
  const change=on=>{
-  epoch++;active=on;root.hidden=!on;get('ready').hidden=on;
+  disarm();epoch++;active=on;root.hidden=!on;get('ready').hidden=on;
   get('softTab').setAttribute('aria-pressed',String(on));get('powerTab').setAttribute('aria-pressed',String(!on));if(on)refresh()
  };
  get('powerTab').onclick=()=>change(false);get('softTab').onclick=()=>change(true);
@@ -238,7 +329,7 @@ if(phone){
    if(active){epoch++;active=false;root.hidden=true}
    get('powerTab').setAttribute('aria-pressed','true');get('softTab').setAttribute('aria-pressed','false');
    if(state){
-    state=null;updateGroup.value='';set('updateResult','');drawUpdate();catalog='';listHash='';selector.replaceChildren();editor.replaceChildren();
+    disarm();picked.clear();pickHash='';get('pickList').replaceChildren();set('pickCount','');set('pickNames','');foldPicker(false);set('skeyInfo','');state=null;updateGroup.value='';set('updateResult','');drawUpdate();catalog='';listHash='';selector.replaceChildren();editor.replaceChildren();
     for(const id of ['sapps','slist','sresult','stargetInfo','spadName','scatalogMsg','snote'])set(id,'');
     get('spath').value='';get('sname').value=''
    }
@@ -249,6 +340,6 @@ if(phone){
  const logout=get('logout');if(logout)logout.onclick=async()=>{await fetch('/logout',{method:'POST',headers:{'X-Panel':'1'},body:'{}'});location.replace('/')};
  refresh()
 }
-setInterval(refresh,2200);document.addEventListener('visibilitychange',refresh);
+setInterval(refresh,2200);document.addEventListener('visibilitychange',()=>{if(document.hidden)disarm();else refresh()});
 })();
 </script>

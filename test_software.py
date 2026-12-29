@@ -41,7 +41,9 @@ with tempfile.TemporaryDirectory() as temp:
     assert admin.get('/software',**agent).location=='/login'
     assert admin.post('/software/api',json={},**agent).status_code==403
     assert phone.post('/software/api',json={},**mobile).status_code==404
-    assert '所有电脑音量' in admin.get('/software',**opts).text
+    html=admin.get('/software',**opts).text
+    assert '音量控制' in html and '自选多台' in html
+    assert '<option value="all">所有电脑</option>' in html
     page = phone.get('/',**mobile).text
     assert 'softwareRole' in page and 'data-cfasync="false"' in page
     for url in ('/', '/teachers', '/ungrouped','/wallpapers','/wechat'):
@@ -81,7 +83,35 @@ with tempfile.TemporaryDirectory() as temp:
     keys=sorted(d['key'] for d in state['rows'] if d['ready'])
     assert len(keys)==2 and key in keys
     assert post('state',focus=key).status_code==200 and poll().json['wait']<250
-    assert post('key',target='all',value='left').status_code==400
+    assert post('key',target='all',value='left').status_code==409
+    assert post('key',target='all',targets=keys,value='left').status_code==409
+    assert post('key',target='custom',targets=keys,value='left').status_code==409
+    assert post('key',target='custom',targets=[key,key],value='left').status_code==409
+    assert post('volume',target='custom',targets=['missing'],value='50').status_code==409
+    assert post('volume',target='custom',targets=[],value='50').status_code==400
+    assert post('volume',target='teachers',targets=keys,value='50').status_code==409
+    assert not sw.queues[pc['id']] and not sw.queues[teacher['id']]
+    assert post('volume',target=key,value='50').json['count']==1
+    job=poll().json
+    assert job['value']=='50'
+    poll(ack=job['id'],result='ok')
+    assert post('volume',target='students',targets=[key],value='mute').json['count']==1
+    job=poll().json
+    poll(ack=job['id'],result='ok')
+    assert not sw.queues[teacher['id']]
+    sw.live[teacher['id']]=p.now()
+    for kind,scope,value in [('key','custom','left'),('key','all','down'),('volume','custom','50')]:
+        assert post(kind,target=scope,targets=keys,value=value).json['count']==2
+        job=poll().json
+        assert job['value']==value
+        poll(ack=job['id'],result='ok')
+        other=sw.queues[teacher['id']].pop()
+        assert other['kind']==kind and other['value']==value
+    assert post('key',target='students',targets=[key],value='right').json['count']==1
+    job=poll().json
+    assert not sw.queues[teacher['id']]
+    poll(ack=job['id'],result='ok')
+    assert mpost(command='volume',target='custom',targets=keys,value='50').status_code==409
     assert post('key',target=key,value='enter').status_code==400
     for direction in ('left','right','up','down'):
         assert post('key',target=key,value=direction).json['count']==1
@@ -130,7 +160,11 @@ with tempfile.TemporaryDirectory() as temp:
     assert updates['version']==p.rollout.version
     body=dict(command='publish',group='teachers',version=updates['version'])
     assert mpost(**body,token=lanplan['token']).status_code==409
-    assert mpost(command='publish',group='all').status_code==400
+    assert mpost(command='publish',group='custom').status_code==400
+    assert mpost(command='publish',group='all').status_code==409
+    all_plan=updates['groups']['all']
+    assert all_plan['count']==sum(updates['groups'][g]['count'] for g in ('students','teachers','ungrouped'))
+    assert mpost(command='publish',group='all',version=updates['version'],token=updates['groups']['teachers']['token']).status_code==409
     plan=updates['groups']['teachers']
     assert plan['count']>0
     body['token']=plan['token']
@@ -138,11 +172,30 @@ with tempfile.TemporaryDirectory() as temp:
     assert mpost(**body).json['count']==plan['count']
     assert mpost(**body).status_code==409
     assert not p.rollout.record(old).get('target')
-    assert mpost(command='state').json['updates']['groups']['teachers']['count']==0
+    assert mpost(command='publish',group='all',version=updates['version'],token=all_plan['token']).status_code==409
+    current=mpost(command='state').json['updates']['groups']
+    assert current['teachers']['count']==0
+    all_body=dict(command='publish',group='all',version=updates['version'],token=current['all']['token'])
+    assert mpost(**all_body).json['count']==current['all']['count']>0
+    assert p.rollout.record(old).get('target')==updates['version']
+    assert not p.rollout.record(pc).get('target')
+    assert mpost(**all_body).status_code==409
+    assert mpost(command='state').json['updates']['groups']['all']['count']==0
+    for d in p.devices.values():
+        if not d['disabled']:
+            d['beat']=p.now()
+            sw.live[d['id']]=p.now()
+            p.rollout.record(d).update(version='1.4.0',target=None)
+    roster=sorted(r['key'] for r in mpost(command='state').json['rows'] if r['connected'])
+    assert len(roster)>=50
+    assert mpost(command='key',target='all',value='up',targets=roster).json['count']==len(roster)
+    assert mpost(command='volume',target='custom',value='50',targets=roster[:2]).json['count']==2
     mkey=next(r['key'] for r in mpost(command='state').json['rows'] if r['name']=='A1')
     assert mpost(command='key',target=mkey,value='down').status_code==200
     assert grant(False)==200 and 'id' not in poll().json
+    assert not any(job for queue in sw.queues.values() for job in queue if job['kind']=='key')
+    assert mpost(**all_body).status_code==403
     assert mpost(command='state').status_code==403
     assert mpost(**body).status_code==403
     assert not any(d['job'] for d in p.devices.values())
-    print('PASS: branding, update authorization, group isolation, stale version, replay, software roles, allowlist, desktop handshake, single arrows, batches, volume, expiry, revocation')
+    print('PASS: branding, update authorization, group isolation, stale version, replay, software roles, allowlist, desktop handshake, single/group/custom/all controls, fleet updates, expiry, revocation')
