@@ -105,7 +105,9 @@ class Software:
         self.expire(key)
         now = p.now()
         if self.ready(d) and not q and p.cards.waiting(d):
-            return p.cards.dispatch(d,data,mac)
+            reply = p.cards.dispatch(d,data,mac)
+            self.live[key] = now
+            return reply
         if not self.ready(d) or (self.until <= now and not q):
             self.live.pop(key,None)
             for job in q:

@@ -74,9 +74,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert desktop('snapshot',id=job,result='ok').status_code==409
     path=p.cards.path(d)
     previous=path.read_bytes()
+    revision=path.stat().st_mtime_ns
+    assert desktop('snapshot',id=job,result='ok',jpeg=jpeg('white')).status_code==200
+    assert desktop('snapshot',id=job,result='ok',jpeg=jpeg('red')).status_code==409
+    assert path.stat().st_mtime_ns==revision
     im=Image.open(io.BytesIO(previous))
     assert im.getpixel((1,1))[0]<80 and im.getpixel((400,100))[0]>220
-    assert im.getpixel((958,538))[0]>220 and im.getpixel((1,538))[0]>220
+    assert im.getpixel((958,538))[0]>220 and im.getpixel((1,538))[0]<80
     assert im.getpixel((958,1))[0]<80
     assert p.cards.metadata(d,True)['shot']['time']
     thumb=command('thumbnail').json
@@ -87,7 +91,12 @@ with tempfile.TemporaryDirectory() as tmp:
         assert path.read_bytes()==previous
     job=begin()
     with patch.object(p,'now',return_value=p.now()+17):
+        assert p.cards.metadata(d,True)['shot']['status']=='等待截图上传'
+    with patch.object(p,'now',return_value=p.now()+36):
+        d['beat']=p.now()
         assert desktop('snapshot',id=job,result='ok',jpeg=jpeg('red')).status_code==409
+    assert d['shot_status']=='截图上传超时'
+    beat()
     assert path.read_bytes()==previous
     job=begin()
     assert desktop('snapshot',id=job,result='ok',jpeg=jpeg('blue')).status_code==200
@@ -154,20 +163,43 @@ with tempfile.TemporaryDirectory() as tmp:
     from cards import add_marks
     for width,height in ((1280,720),(320,640),(64,64)):
         sample=Image.new('RGB',(width,height),'white')
-        add_marks(sample,'管理员姓名'*4,0)
+        add_marks(sample,'管理员姓名'*4,0,'电脑名称'*5+' · '+ip)
         top=sample.crop((0,0,width,1))
         white=(255,255,255)
         assert top.getpixel((0,0))!=white and top.getpixel((width-1,0))!=white
         assert any(top.crop((x,0,x+8,1)).getcolors()==[(8,white)] for x in range(width-7))
-        assert sample.crop((0,height//2,width,height)).getcolors()==[(width*(height//2),white)]
-    print('PASS: top corner labels stay separate and both lower corners remain clear')
+        assert sample.getpixel((0,height-1))!=white and sample.getpixel((width-1,height-1))==white
+        assert sample.crop((0,height//2,width,height//2+1)).getcolors()==[(width,white)]
+    print('PASS: three corner marks stay separate and leave the tray clear')
     with patch('cards.add_marks',wraps=add_marks) as marks:
-        assert desktop('snapshot',id=job,result='ok',operator='forged',jpeg=jpeg('white')).status_code==200
-        assert marks.call_args.args[1]=='老师'
+        assert desktop('snapshot',id=job,result='ok',operator='forged',localIP='10.1.2.3',jpeg=jpeg('white')).status_code==200
+        assert marks.call_args.args[1]=='老师' and marks.call_args.args[3]=='A1 · '+ip
     assert set(p.cards.pending)=={other['id']}
     grant(False)
     assert not p.cards.pending
     print('PASS: group screenshot plans, roles, revalidation, replay, per-device tickets and marks')
+
+    beat()
+    p.cards.enqueue(d,'test','test',group=True)
+    p.cards.dispatched.clear()
+    p.cards.dispatched.extend([p.now()]*4)
+    reply=desktop().json
+    assert 'id' not in reply and 500<=reply['wait']<1000
+    assert p.cards.metadata(d,True)['shot']['status']=='截图排队中'
+    with patch.object(p,'now',return_value=p.now()+1.5):
+        job=desktop().json['id']
+    previous=path.read_bytes()
+    prepare=p.cards.prepare
+    def revoke_while_saving(*args):
+        assert not p.lock._is_owned()
+        preview=prepare(*args)
+        with p.lock:
+            p.cards.revoke('test')
+        return preview
+    with patch.object(p.cards,'prepare',revoke_while_saving):
+        assert desktop('snapshot',id=job,result='ok',jpeg=jpeg('red')).status_code==409
+    assert path.read_bytes()==previous and list(path.parent.iterdir())==[path]
+    print('PASS: paced handoff, duplicate acknowledgement and revocation while encoding')
 
     r=p.rollout
     prior=dict(r.release,version='1.4.1')

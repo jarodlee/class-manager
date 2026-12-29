@@ -425,7 +425,7 @@ def desktop():
         d=devices[owners[mac]]
         if d['disabled']:abort(403)
     if data.get('status')=='snapshot':
-        with lock:return cards.receive(d,data)
+        return cards.receive(d,data)
     if request.content_length>8192:abort(413)
     if data.get('status')=='controls':
         with lock:return wechat.software.poll(d,data,mac)
@@ -472,7 +472,7 @@ cards=Cards(sys.modules[__name__])
 wechat=Bridge(sys.modules[__name__])
 
 if __name__=='__main__':
-    tls=Server((host,5443),app,numthreads=12,timeout=10)
+    tls=Server((host,5443),app,numthreads=20,timeout=15,request_queue_size=128)
     tls.ssl_adapter=BuiltinSSLAdapter(str(config/'cert.pem'),str(config/'key.pem'))
     http=Server((host,5000),app)
     tls.prepare()

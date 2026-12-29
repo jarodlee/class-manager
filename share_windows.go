@@ -123,7 +123,7 @@ func notice(label string, seconds int, cancelable bool) bool {
 	return true
 }
 
-func snapshot(c http.Client, id string, macs []string) {
+func snapshot(c http.Client, id string, macs []string, localIP string) {
 	if v, err := hex.DecodeString(id); err != nil || len(v) != 16 {
 		return
 	}
@@ -146,12 +146,8 @@ func snapshot(c http.Client, id string, macs []string) {
 			}
 		}
 	}
-	body, _ := json.Marshal(map[string]any{"status": "snapshot", "macs": macs, "version": version, "id": id, "result": result, "jpeg": jpg})
-	r, err := c.Post("https://"+serverAddr+":5443/agent/desktop", "application/json", bytes.NewReader(body))
-	sent := err == nil && r.StatusCode == 200
-	if err == nil {
-		r.Body.Close()
-	}
+	body, _ := json.Marshal(map[string]any{"status": "snapshot", "macs": macs, "version": version, "id": id, "result": result, "jpeg": jpg, "localIP": localIP})
+	sent := uploadSnapshot(c, "https://"+serverAddr+":5443/agent/desktop", body)
 	if result == "ok" && interactiveScreen() {
 		label := "本次截图未能送达"
 		if sent {

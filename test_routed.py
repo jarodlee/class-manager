@@ -54,6 +54,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert c.get('/state?group=students',**opts).json['teacherRouters']==[]
     assert c.get('/state?group=teachers',**opts).json['teacherRouters']==[ip]
     assert a['id']!=b['id'] and a['ip']==b['ip']==ip and a['routed']
+    from cards import device_caption
+    assert device_caption(a,{'localIP':'10.1.2.3'})==a['name']+' · 10.1.2.3'
+    for address in (None, 123, 'bad', '127.0.0.1', '0.0.0.0', '10.1.2.3 extra'):
+        assert device_caption(b,{'localIP':address})==b['name']+' · 路由出口 '+ip
     assert beat(0,macs=[macs[1]]).status_code==403
     assert request('/agent/desktop',tokens[0],dict(macs=[macs[0]],status='check')).status_code==403
     assert poll(0,'check').status_code==204

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"io"
 	"math"
@@ -23,7 +22,7 @@ func controlSession(c http.Client, dir string) {
 	until := time.Now().Add(4 * time.Minute)
 	for time.Now().Before(until) {
 		body, _ := json.Marshal(map[string]any{"macs": macs, "version": version, "status": "controls", "ack": ack, "result": result})
-		r, e := c.Post("https://"+serverAddr+":5443/agent/desktop", "application/json", bytes.NewReader(body))
+		r, localIP, e := desktopPoll(c, "https://"+serverAddr+":5443/agent/desktop", body)
 		if e != nil {
 			return
 		}
@@ -52,7 +51,7 @@ func controlSession(c http.Client, dir string) {
 		if m.ID != "" && m.ID != ack {
 			ack = m.ID
 			if m.Kind == "snapshot" {
-				snapshot(c, m.ID, macs)
+				snapshot(c, m.ID, macs, localIP)
 				result = "done"
 			} else {
 				result = control(m.Kind, m.Value, m.Path)
