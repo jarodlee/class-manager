@@ -115,12 +115,24 @@ with tempfile.TemporaryDirectory() as temp:
     entry=dict(routed=True,mac='02:00:00:00:03:73',ip=router,group='teachers',name='路由测试电脑')
     p.newcomers['r-test']=entry
     p.add_device('r-test',entry)
+    rename=dict(number='203',name='实验室',previous='')
+    assert call('renameRouter',**rename).status_code==403
+    assert grant(scope='all',rights=['status','wake','shutdown','restart'],superadmin=True)==200
+    assert call('renameRouter',**rename).status_code==200
+    assert admin.get('/state?group=teachers',**opts).json['routerNames']=={'203':'实验室'}
+    assert admin.post('/software/api',json=dict(command='renameRouter',number='203',
+                      previous='实验室',name='美术室'),**opts).status_code==200
+    assert call('renameRouter',**rename).status_code==409
     for scope in ('teachers','all'):
         assert grant(scope=scope,rights=['status'])==200
         res=call('view')
+        assert res.json['routerNames']=={'203':'美术室'}
+        assert call('renameRouter',number='203',previous='美术室',name='更改').status_code==403
         assert res.json['teacherRouters']==['203'] and router not in res.text and entry['mac'] not in res.text
         assert next(r for r in res.json['rows'] if r['name']==entry['name'])['routerNumber']=='203'
     assert grant(scope='students',rights=['status'])==200
+    assert call('view').json['routerNames']=={} and '美术室' not in call('view').text
+    print('PASS: LAN/mobile router aliases, superadmin checks and scoped visibility')
     assert call('view').json['teacherRouters'] is None and entry['name'] not in call('view').text
     assert grant(scope=a['id'],rights=['restart'])==200
     assert call('prepare',key='all',action='restart').status_code==403

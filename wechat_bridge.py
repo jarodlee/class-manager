@@ -153,6 +153,7 @@ class Bridge:
                 app TEXT, uid TEXT, name TEXT, code TEXT, scope TEXT, rights TEXT,
                 changed INTEGER, revision TEXT, PRIMARY KEY (app, uid));
             CREATE TABLE IF NOT EXISTS seen (uid TEXT, msg TEXT, stamp INTEGER, PRIMARY KEY (uid, msg));
+            CREATE TABLE IF NOT EXISTS router_names (gateway TEXT PRIMARY KEY, name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS audit (app TEXT, stamp INTEGER, who TEXT, detail TEXT);
         """)
         return db
@@ -162,11 +163,42 @@ class Bridge:
         db.execute('INSERT INTO audit VALUES (?,?,?,?)', (app, int(time.time()), who, detail))
         db.execute('DELETE FROM audit WHERE rowid <= (SELECT rowid FROM audit ORDER BY rowid DESC LIMIT 1 OFFSET 500)')
 
+    def router_names(self, db=None):
+        """Expose only aliases of the current teacher networks, keyed by router number."""
+        if db is None:
+            with closing(self.connect()) as conn:
+                return self.router_names(conn)
+        names = dict(db.execute('SELECT gateway, name FROM router_names'))
+        return {ip.rsplit('.', 1)[1]: names[ip] for ip in self.panel.teacher_networks() if ip in names}
+
+    def rename_router(self, db, data, who, app):
+        number, value = data.get('number'), data.get('name')
+        if not isinstance(value, str) or not value.isprintable() or len(value.strip()) > 30:
+            return jsonify(error='请输入不超过 30 个字符的名称，或留空恢复默认。'), 400
+        name = value.strip()
+        matches = [ip for ip in self.panel.teacher_networks() if ip.rsplit('.', 1)[1] == number]
+        if len(matches) != 1:
+            return jsonify(error='路由器分区已变化，请刷新后重试。'), 409
+        gateway = matches[0]
+        row = db.execute('SELECT name FROM router_names WHERE gateway=?', (gateway,)).fetchone()
+        previous = row['name'] if row else ''
+        if data.get('previous') != previous:
+            return jsonify(error='名称已被修改，请关闭窗口后重新打开。'), 409
+        if previous != name:
+            if name:
+                db.execute('INSERT OR REPLACE INTO router_names VALUES (?,?)', (gateway, name))
+            else:
+                db.execute('DELETE FROM router_names WHERE gateway=?', (gateway,))
+            self.log(db, app, who, f"路由器 {number} 改名 · {previous or '默认'} → {name or '默认'}")
+        return jsonify(ok=True, name=name)
+
     def software_api(self):
         data = request.get_json()
         name = '内网管理员 · ' + request.remote_addr
         app = self.mobile.identity if self.mobile.origin else ''
         with self.panel.lock, closing(self.connect()) as db, db:
+            if isinstance(data, dict) and data.get('command') == 'renameRouter':
+                return self.rename_router(db, data, name, app)
             if isinstance(data, dict) and data.get('command') in OPERATIONS:
                 if not request.local_mac:
                     abort(403)

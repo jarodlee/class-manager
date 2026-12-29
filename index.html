@@ -176,7 +176,7 @@ $('files').onchange=async()=>{
 <details><summary>如何确认开机和启用重启、关机？</summary>
 <p>“网络在线”表示收到登记网卡的 ARP 或 Ping 响应，“已接入”表示 Windows 客户端已响应。未响应也可能是防火墙拦截或地址变化。发出唤醒包后最多跟踪 150 秒。关机后只能确认失去连接。</p>
 <p>请在「软件控制」页按分组更新。自动更新适用于 1.2.0 起的客户端。离线机位下次接入时自动检查，已是最新的跳过。旧版需先用教学软件覆盖安装一次。更新只重启客户端。</p><p>Windows 7 的 32 位和 64 位系统使用同一安装包，自动选择对应版本。双击 ClassPowerSetup.exe 并确认管理员授权，无需解压。教学软件批量下发时，以管理员或 SYSTEM 身份执行 <code>ClassPowerSetup.exe /S</code>（大写 S）。约 10 秒后查看“已接入”。{% if group=='students' %}改名或调整分组后，仍按原网卡地址识别电脑。{% endif %}</p></details>
-<div class="controls"><input type="search" placeholder="查找机位、IP 或网卡地址" aria-label="查找机位" id="q"><select id="filter" aria-label="状态"><option value="all">全部机位</option><option value="live">在线</option><option value="off">未响应</option><option value="ready">已接入</option><option value="upgrade">待更新</option><option value="missing">疑似未安装</option><option value="current">已是最新</option><option value="updating">更新中</option><option value="busy">操作中</option><option value="disabled">已停用</option></select><small id="clock">正在检测…</small></div>
+<div class="controls"><input type="search" placeholder="{% if group=='teachers' %}查找电脑、路由器或地址{% else %}查找机位、IP 或网卡地址{% endif %}" aria-label="查找机位" id="q"><select id="filter" aria-label="状态"><option value="all">全部机位</option><option value="live">在线</option><option value="off">未响应</option><option value="ready">已接入</option><option value="upgrade">待更新</option><option value="missing">疑似未安装</option><option value="current">已是最新</option><option value="updating">更新中</option><option value="busy">操作中</option><option value="disabled">已停用</option></select><small id="clock">正在检测…</small></div>
 <p role="alert" id="warning"></p><section id="grid"></section><p id="empty" hidden>没有符合条件的机位</p>
 <footer class="batch" aria-label="本组批量操作">
 <div><strong>{{label}} · 批量操作</strong><small id="batchCount">正在检查可操作的电脑…</small><small>{% if group=='teachers' %}覆盖直连和所有路由器分区，{% endif %}包括筛选隐藏的电脑，跳过离线、未接入和忙碌的机位。</small></div>
@@ -233,18 +233,26 @@ function groupScreenshot(host,rows,scope){
  },update,info,!healthy||pending);
  {% endif %}
 }
-let teacherRouters=[],layoutStamp='';
+let teacherRouters=[],routerNames={},layoutStamp='';
+const routerAlias=ip=>routerNames[ip?.split('.').pop()]||'';
+async function saveRouter(body){
+ const r=await post('/software/api',{command:'renameRouter',...body});
+ if(!r.ok){
+  const data=await r.json().catch(()=>null);
+  throw Error(data?.error||'保存失败，请刷新后重试。')
+ }
+}
 function teacherLayout(){
  const grid=$('grid'),query=$('q').value.trim(),filtering=query||$('filter').value!=='all';
  const networks=['',...teacherRouters];
- const stamp=JSON.stringify([networks,data.map(d=>[d.id,d.routed,d.last_ip])]);
+ const stamp=JSON.stringify([networks,routerNames,data.map(d=>[d.id,d.routed,d.last_ip])]);
  if(stamp!==layoutStamp){
   layoutStamp=stamp;
   grid.querySelectorAll('.netTitle,.netEmpty').forEach(el=>el.remove());
   for(const ip of networks){
    const head=document.createElement('h2');
    head.className='netTitle';head.dataset.gateway=ip;
-   head.textContent=ip?'路由器 · '+ip:'直连电脑';
+   window.routerHeading(head,ip,routerAlias(ip),saveRouter,update,info);
    head.append(document.createElement('small'));grid.append(head);
    const members=data.filter(d=>(d.routed?d.last_ip:'')===ip);
    if(!members.length){
@@ -260,7 +268,9 @@ function teacherLayout(){
   const section=data.filter(d=>(d.routed?d.last_ip:'')===ip);
   groupScreenshot(head,section,{group:'teachers',network:ip.split('.').pop()});
   const rows=section.filter(d=>!$(d.id).hidden);
-  head.hidden=!!filtering&&!rows.length;
+  const matchesEmpty=ip&&!section.length&&$('filter').value==='all'&&
+   (routerAlias(ip)+' '+ip).toLowerCase().includes(query.toLowerCase());
+  head.hidden=!!filtering&&!rows.length&&!matchesEmpty;
   if(head.nextElementSibling?.classList.contains('netEmpty'))head.nextElementSibling.hidden=head.hidden;
   head.querySelector('small').textContent=(filtering?'匹配 ':'共 ')+rows.length+' 台'+(healthy?' · 在线 '+rows.filter(d=>d.online&&!d.disabled).length+' 台':'')
  }
@@ -288,12 +298,12 @@ function draw(){
  {const b=document.createElement('button');b.className='edit';b.textContent='改名与分组';b.onclick=()=>editDevice(d.id);el.append(b)}
  $('grid').append(el)}
  let f=$('filter').value;
- el.hidden=!([d.name,d.ip,d.last_ip,wallGroup==='teachers'?(d.routed?'路由器':'直连电脑'):'',...d.macs].join(' ').toLowerCase().includes($('q').value.trim().toLowerCase())&&({all:true,live:!d.disabled&&d.online,off:!d.disabled&&!d.online,ready:d.managed,[clientState(d)]:!d.disabled,busy:d.busy,disabled:d.disabled})[f]);
+ el.hidden=!([d.name,d.ip,d.last_ip,wallGroup==='teachers'?(d.routed?'路由器 '+routerAlias(d.last_ip):'直连电脑'):'',...d.macs].join(' ').toLowerCase().includes($('q').value.trim().toLowerCase())&&({all:true,live:!d.disabled&&d.online,off:!d.disabled&&!d.online,ready:d.managed,[clientState(d)]:!d.disabled,busy:d.busy,disabled:d.disabled})[f]);
  if(el.hidden)continue;shown++;
  el.querySelector('strong').textContent=d.name;
  let tag=el.querySelector('span');tag.className='tag '+(d.disabled?'':d.busy?'busy':d.online?'live':'');tag.textContent=d.disabled?'已停用':d.busy?'操作中':d.managed?'已接入':d.online?'网络在线':healthy?'未响应':'待检测';
  el.querySelector('small').textContent=(d.routed?'路由接入 · 不支持远程开机 · ':'')+d.macs.join(' / ').toUpperCase()+' · '+clientLabel(d);
- el.querySelector('p').textContent=d.note||(d.routed?'路由器 '+d.last_ip:'')||(d.ip?d.ip+' · '+(d.managed?'系统已响应':'网络已响应'):'')||(d.disabled?'已排除':d.last_ip?'最近地址 '+d.last_ip:'等待网络响应');
+ el.querySelector('p').textContent=d.note||(d.routed?(routerAlias(d.last_ip)||'路由器')+' · '+d.last_ip:'')||(d.ip?d.ip+' · '+(d.managed?'系统已响应':'网络已响应'):'')||(d.disabled?'已排除':d.last_ip?'最近地址 '+d.last_ip:'等待网络响应');
  el.querySelector('.wallline').textContent=d.wall?'壁纸 #'+d.wall.number+' · '+d.wall.status+' · '+d.wall.name:'';
  window.deviceCard(el,d,async command=>{
    const r=await post('/software/api',{command,key:d.id});
@@ -370,7 +380,7 @@ $('wallok').onclick=async()=>{
  }catch{info('结果未知，请刷新核对')}
 };
 let rev=0;
-async function update(){const n=++rev;try{const r=await fetch('/state?group={{group}}',{signal:AbortSignal.timeout(7000)});if(r.status===401||r.status===403){location.reload();return}const s=await r.json();if(n!==rev)return;release=s.release;teacherRouters=s.teacherRouters||[];data=s.rows;healthy=!!s.checked;$('clock').textContent=healthy?'自动检测 · '+s.checked:'首次检测中…';$('warning').textContent=''}catch{healthy=false;$('warning').textContent='连接中断，显示上次结果，正在重连…'}draw()}
+async function update(){const n=++rev;try{const r=await fetch('/state?group={{group}}',{signal:AbortSignal.timeout(7000)});if(r.status===401||r.status===403){location.reload();return}const s=await r.json();if(n!==rev)return;release=s.release;teacherRouters=s.teacherRouters||[];routerNames=s.routerNames||{};data=s.rows;healthy=!!s.checked;$('clock').textContent=healthy?'自动检测 · '+s.checked:'首次检测中…';$('warning').textContent=''}catch{healthy=false;$('warning').textContent='连接中断，显示上次结果，正在重连…'}draw()}
 update();setInterval(()=>{if(!document.hidden)update()},4000);document.onvisibilitychange=()=>{if(!document.hidden)update()};
 </script>{% endif %}{% endif %}<footer class="copyright"><span>© {{copyright_year()}} {{brand.owner}} 版权所有</span>{% if brand.email %}<span>联系邮箱 <a href="mailto:{{brand.email}}">{{brand.email}}</a></span>{% endif %}</footer>
 </body></html>

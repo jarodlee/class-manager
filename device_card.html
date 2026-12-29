@@ -26,7 +26,32 @@
 #groupSnap .choices{display:flex;gap:10px;margin-top:16px}
 #groupSnap button{flex:1;padding:8px 4px;font-size:15px}
 #groupSnap .submit{background:#155dbf;color:white;border-color:#155dbf}
+.routerLabel{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%}
+.routerLabel>span{overflow-wrap:anywhere}
+.routerLabel .gateway{display:block;font-size:12px;font-weight:500;color:#536c86}
+.routerLabel button{flex:none;font-size:14px;font-weight:500;min-height:36px;padding:5px 10px;color:#155bb2;border-color:#c5d9ef}
+#routerDialog{width:min(390px,92vw);box-sizing:border-box;border:0;border-radius:16px;padding:20px;color:#183653;background:white}
+#routerDialog::backdrop{background:#12223899}
+#routerDialog h2{font-size:19px;margin:0 0 10px}
+#routerDialog p{font-size:14px;margin:6px 0 14px}
+#routerDialog input{width:100%;box-sizing:border-box;margin:7px 0;font-size:16px}
+#routerDialog .resetName{background:none;color:#155bb2;font-size:14px;padding:0;border:0;min-height:34px}
+#routerDialog .choices{display:flex;gap:10px;margin-top:12px}
+#routerDialog .choices button{flex:1}
+#routerDialog [type=submit]{background:#155dbf;color:white;border-color:#155dbf}
+#routerDialog [role=alert]{color:#ab2838;font-size:14px}
 </style>
+<dialog id="routerDialog" aria-labelledby="routerHeading">
+ <form>
+  <h2 id="routerHeading">修改路由器名称</h2>
+  <p></p>
+  <label for="routerName">分区显示名称</label>
+  <input id="routerName" maxlength="30" autocomplete="off" placeholder="例如 二楼办公室" autofocus>
+  <button class="resetName" type="button">恢复默认名称</button>
+  <div role="alert"></div>
+  <div class="choices"><button type="button">取消</button><button type="submit">保存</button></div>
+ </form>
+</dialog>
 <dialog id="groupSnap" aria-labelledby="groupSnapTitle">
  <h2 id="groupSnapTitle"></h2><p class="range"></p><div class="roster"></div>
  <p>范围包含搜索或筛选隐藏的电脑。每台只截一次，电脑端有 5 秒可取消。成功后覆盖上次截图。</p>
@@ -35,6 +60,11 @@
 <dialog id="snapDialog"><header><strong></strong><button type="button">关闭</button></header><img alt="最新主屏截图"></dialog>
 <script data-cfasync="false" nonce="{{nonce}}">
 (()=>{
+ const editor=document.getElementById('routerDialog'),field=editor.querySelector('input');
+ const form=editor.querySelector('form'),error=editor.querySelector('[role=alert]');
+ editor.querySelector('.resetName').onclick=()=>{field.value='';field.focus()};
+ editor.querySelector('.choices button').onclick=()=>editor.close();
+ editor.oncancel=e=>{if(field.disabled)e.preventDefault()};
  const groupBox=document.getElementById('groupSnap');
  const box=document.getElementById('snapDialog'),full=box.querySelector('img'),cache=new Map(),waiting=new Set();
  let generation=0,viewer=0;
@@ -43,6 +73,7 @@
  window.clearDeviceCards=()=>{
    generation++;viewer++;cache.clear();waiting.clear();if(box.open)box.close();
    if(groupBox.open)groupBox.close();
+   if(editor.open)editor.close();
    document.querySelectorAll('.deviceInfo,.groupShot').forEach(el=>el.remove())
  };
  function rate(n){
@@ -55,6 +86,40 @@
    if(value!==undefined)node.textContent=value;
    return node
  }
+ window.routerHeading=(head,address,alias,save,refresh,notify)=>{
+   if(!address){head.textContent='直连电脑';return}
+   const title=make('span','routerLabel'),label=make('span','',alias||'路由器 · '+address);
+   if(alias)label.append(make('span','gateway','路由器 · '+address));
+   title.append(label);head.append(title);
+   if(!save)return;
+   const button=make('button','','改名');button.type='button';
+   button.setAttribute('aria-label','修改路由器 '+address+' 的名称');
+   title.append(button);
+   button.onclick=()=>{
+     const gen=generation;
+     editor.querySelector('p').textContent='路由器 · '+address+'　仅修改平台显示名称，留空可恢复默认。';
+     error.textContent='';field.value=alias;
+     form.onsubmit=async event=>{
+       event.preventDefault();
+       if(field.disabled||gen!==generation)return;
+       const name=field.value.trim();
+       if(name===alias){editor.close();return}
+       error.textContent='';
+       for(const control of form.elements)control.disabled=true;
+       try{
+         await save({number:address.split('.').pop(),previous:alias,name});
+         if(gen!==generation)return;
+         editor.close();notify(name?'已保存路由器名称':'已恢复默认名称');refresh()
+       }catch(e){
+         if(gen===generation){
+           error.textContent=e instanceof TypeError||e.name==='AbortError'?'网络异常，请刷新核对名称。':e.message;
+           refresh()
+         }
+       }finally{for(const control of form.elements)control.disabled=false}
+     };
+     editor.showModal();field.select()
+   }
+ };
  let submitting=false;
  groupBox.querySelector('button').onclick=()=>groupBox.close();
  window.groupShot=(host,rows,scope,send,refresh,notify,blocked)=>{

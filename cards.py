@@ -125,7 +125,10 @@ class Cards:
             allowed = [''] + [ip.rsplit('.', 1)[1] for ip in p.teacher_networks()]
             if group != 'teachers' or network not in allowed:
                 abort(400)
+            alias = p.wechat.router_names(db).get(network)
             title += ' · ' + ('路由器 ' + network if network else '直连电脑')
+            if alias:
+                title += ' · ' + alias
         eligible = []
         total = 0
         for d in devices.values():
@@ -146,11 +149,12 @@ class Cards:
             ticket = secrets.token_hex(16) if eligible else ''
             if ticket:
                 self.plans[actor] = dict(ticket=ticket, until=p.now()+60, group=group,
-                                         network=network, roster=roster)
+                                         network=network, roster=roster, title=title)
             return jsonify(title=title, total=total, ticket=ticket, names=[d['name'] for d in eligible])
         plan = self.plans.pop(actor, None)
         if (not plan or plan['until'] <= p.now() or plan['ticket'] != data.get('ticket')
-                or plan['group'] != group or plan['network'] != network or plan['roster'] != roster):
+                or plan['group'] != group or plan['network'] != network
+                or plan['title'] != title or plan['roster'] != roster):
             abort(409)
         p.wechat.log(db, app, name, f"全体截图 · {title} · 提交 {len(eligible)}/{total} 台")
         for d in eligible:

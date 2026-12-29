@@ -70,7 +70,23 @@ with tempfile.TemporaryDirectory() as tmp:
         return c.post('/software/api',json=dict(command=command,group='teachers',network=network,**extra),**opts)
     assert group_shot('shotPlan','').json['names']==[]
     assert group_shot('shotPlan','999').status_code==400
+    def rename(name,previous='',number='202'):
+        return c.post('/software/api',json=dict(command='renameRouter',number=number,
+                      previous=previous,name=name),**opts)
+    original=dict(p.routers)
     plan=group_shot('shotPlan','202').json
+    for bad in (None, [], 'x'*31, 'a\nb'):
+        assert rename(bad).status_code==400
+    assert rename('测试',number='').status_code==409
+    assert rename('测试',number='999').status_code==409
+    assert rename('  二楼办公室  ').json['name']=='二楼办公室'
+    assert rename('过期修改').status_code==409
+    assert p.routers==original and p.membership(b)=='teachers'
+    assert c.get('/state?group=students',**opts).json['routerNames']=={}
+    assert c.get('/state?group=teachers',**opts).json['routerNames']=={'202':'二楼办公室'}
+    assert group_shot('shotGroup','202',ticket=plan['ticket']).status_code==409
+    plan=group_shot('shotPlan','202').json
+    assert '二楼办公室' in plan['title']
     assert plan['names']==[b['name']] and plan['total']==2
     assert group_shot('shotGroup','202',ticket=plan['ticket']).json['count']==1
     assert poll(0).status_code==204
@@ -79,6 +95,9 @@ with tempfile.TemporaryDirectory() as tmp:
     p.newcomers[a['id']].update(group='ungrouped',name='办公室测试')
     p.save_enrollment()
     start()
+    assert p.wechat.router_names()=={'202':'二楼办公室'}
+    assert rename('','二楼办公室').json['ok'] and not p.wechat.router_names()
+    print('PASS: router name validation, concurrency, group confirmation, persistence and reset')
     assert p.devices[a['id']]['name']=='办公室测试' and a['id'] in p.group_devices('teachers')
     assert c.post('/enrollment',json=dict(id=b['id'],name='手动调组',group='ungrouped',**{'from':'teachers'}),**opts).status_code==200
     start()

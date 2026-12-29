@@ -92,14 +92,16 @@ function draw(){
   const query=$('filter').value.trim().toLowerCase();
   const byRouter=model.teacherRouters&&(group==='teachers'||!model.groups);
   const sections=byRouter?['',...model.teacherRouters]:[null];
-  $('filter').placeholder=byRouter?'搜索电脑名称或路由器编号':'搜索电脑名称';
+  $('filter').placeholder=byRouter?'搜索电脑、路由器名称或编号':'搜索电脑名称';
   for(const number of sections){
-   const label=number?'路由器 · '+number:'直连电脑';
+   const alias=model.routerNames?.[number]||'';
+   const label=number?('路由器 · '+number+' '+alias).toLowerCase():'直连电脑';
    const visible=rows.filter(d=>(!byRouter||(d.routerNumber||'')===number)&&
      (d.name.toLowerCase().includes(query)||(byRouter&&label.includes(query))));
    if(byRouter){
-    if(query&&!visible.length)continue;
-    const heading=node('h2',label,'networkTitle');
+    if(query&&!visible.length&&!(number&&label.includes(query)))continue;
+    const heading=node('h2','','networkTitle');
+    window.routerHeading(heading,number,alias,model.superadmin?body=>api('renameRouter',body):null,refresh,show);
     heading.append(node('small',(query?'匹配 ':'共 ')+visible.length+' 台'+(status?' · 在线 '+visible.filter(d=>d.online).length+' 台':'')));
     if(model.superadmin)window.groupShot(heading,rows.filter(d=>(d.routerNumber||'')===number),
       {group:'teachers',network:number},api,refresh,show,locked);

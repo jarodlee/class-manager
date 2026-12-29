@@ -139,6 +139,10 @@ class Mobile:
         b, p = self.bridge, self.bridge.panel
         uid, rights, scope = row['uid'], row['rights'].split(','), row['scope']
         admin = scope=='all' and 'superadmin' in rights and all(r in rights for r in self.rights)
+        if data.get('op') == 'renameRouter':
+            if not admin:
+                abort(403)
+            return b.rename_router(db, data, row['name']+' #'+uid[:6], self.identity)
         if data.get('op') == 'software':
             if not admin:
                 abort(403)
@@ -181,6 +185,7 @@ class Mobile:
                 items.append(item)
             return jsonify(state='ready', name=row['name'], scope=b.scope_name(scope), superadmin=admin,
                            groups=self.groups if unrestricted else None,
+                           routerNames=b.router_names(db) if teacher_view else {},
                            teacherRouters=numbers, grouped=grouped, rights=rights, rows=items, fresh=p.now()-p.checked_at < 25)
         if op == 'cancel':
             b.pending.pop(uid, None)
