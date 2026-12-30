@@ -1,5 +1,7 @@
 Unicode true
 !include "LogicLib.nsh"
+!include "FileFunc.nsh"
+!define VERSION "1.5.2"
 !include "x64.nsh"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassPower-LAN"
 !include "WinVer.nsh"
@@ -9,6 +11,8 @@ Var Detail
 Var Status
 Var TaskTool
 Var AddedUpdate
+Var Attempt
+Var Delay
 Name "机房电源客户端"
 OutFile "ClassPowerSetup.exe"
 RequestExecutionLevel admin
@@ -16,10 +20,10 @@ InstallDir "$PROGRAMFILES\ClassPower"
 SetCompressor /SOLID lzma
 ShowInstDetails nevershow
 AutoCloseWindow true
-VIProductVersion "1.5.1.0"
+VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "机房电源客户端"
 VIAddVersionKey "FileDescription" "机房电源客户端安装程序"
-VIAddVersionKey "FileVersion" "1.5.1"
+VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Class Manager"
 Page instfiles
 UninstPage uninstConfirm
@@ -39,12 +43,57 @@ LoadLanguageFile "${NSISDIR}\Contrib\Language files\SimpChinese.nlf"
   Goto rollback
  ${EndIf}
 !macroend
+# Setup, silent updates and uninstall share the same machine-wide lock.
+# Keep the handle open until process exit, including rollback.
+!macro LockSetup
+ System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Global\ClassPower-LAN-Setup") p.r0 ?e'
+ Pop $1
+ ${If} $0 == 0
+ ${OrIf} $1 == 183
+  MessageBox MB_ICONEXCLAMATION|MB_OK "另一个安装、更新或卸载程序正在运行，或无法取得安装锁。请稍后再试。[$1]" /SD IDOK
+  SetErrorLevel 1618
+  Abort
+ ${EndIf}
+!macroend
+
+# schtasks often reports only exit code 1. Do not match localized output.
+# Retry only the idempotent /Create, never /Run or a timed-out process.
+!macro RegisterTask name onFailure
+ StrCpy $Attempt 0
+ StrCpy $Delay 500
+ ${Do}
+  IntOp $Attempt $Attempt + 1
+  !insertmacro TaskCmd '/Create /TN "${name}" /XML "$INSTDIR\${name}.xml" /F'
+  ${If} $0 == "0"
+   ${ExitDo}
+  ${EndIf}
+  StrCpy $Status "$0"
+  StrCpy $Detail "$1"
+  ${GetTime} "" "L" $R0 $R1 $R2 $R3 $R4 $R5 $R6
+  ClearErrors
+  FileOpen $3 "$INSTDIR\install-retry.txt" a
+  ${IfNot} ${Errors}
+   FileSeek $3 0 END
+   FileWriteUTF16LE /BOM $3 "$R2-$R1-$R0 $R4:$R5:$R6  ${name}  $Attempt/5  [$Status] $Detail$\r$\n"
+   FileClose $3
+  ${EndIf}
+  ClearErrors
+  ${If} $Attempt >= 5
+  ${OrIf} $Status == "timeout"
+  ${OrIf} $Status == "error"
+   Goto ${onFailure}
+  ${EndIf}
+  Sleep $Delay
+  IntOp $Delay $Delay * 2
+ ${Loop}
+!macroend
 !macro TaskPath
  StrCpy $TaskTool "$WINDIR\Sysnative\schtasks.exe"
  IfFileExists "$TaskTool" +2
  StrCpy $TaskTool "$SYSDIR\schtasks.exe"
 !macroend
 Function .onInit
+ !insertmacro LockSetup
  ${If} ${RunningX64}
   StrCpy $INSTDIR "$PROGRAMFILES64\ClassPower"
  ${Else}
@@ -83,11 +132,20 @@ Section "Install"
  File "ClassPower-LAN.xml"
  File "ClassPower-Update.xml"
  IfErrors failed
+ Delete "$INSTDIR\install-retry.txt"
+ # Check the update task before stopping a working client. Do not re-register
+ # the task running a silent update.
+ !insertmacro TaskCmd '/Query /TN "ClassPower-Update"'
+ ${If} $0 != 0
+  StrCpy $Step "注册更新任务"
+  !insertmacro RegisterTask "ClassPower-Update" failed
+  StrCpy $AddedUpdate "1"
+ ${EndIf}
  !insertmacro TaskCmd '/End /TN "ClassPower-Desktop"'
  !insertmacro TaskCmd '/End /TN "ClassPower-LAN"'
  Sleep 1500
  Delete "$INSTDIR\ClassPower.old"
- Delete "$INSTDIR\started-1.5.1.txt"
+ Delete "$INSTDIR\started-${VERSION}.txt"
  StrCpy $Step "替换客户端"
  StrCpy $Status "E02"
  StrCpy $Detail "请检查旧客户端是否仍在运行或安装目录被占用。"
@@ -100,15 +158,9 @@ Section "Install"
  Rename "$INSTDIR\ClassPower.new" "$INSTDIR\ClassPower.exe"
  IfErrors rollback
  StrCpy $Step "注册开机任务"
- !insertmacro CheckCmd '/Create /TN "ClassPower-LAN" /XML "$INSTDIR\ClassPower-LAN.xml" /F'
- !insertmacro TaskCmd '/Query /TN "ClassPower-Update"'
- ${If} $0 != 0
-  StrCpy $Step "注册更新任务"
-  !insertmacro CheckCmd '/Create /TN "ClassPower-Update" /XML "$INSTDIR\ClassPower-Update.xml" /F'
-  StrCpy $AddedUpdate "1"
- ${EndIf}
+ !insertmacro RegisterTask "ClassPower-LAN" rollback
  StrCpy $Step "注册用户桌面任务"
- !insertmacro CheckCmd '/Create /TN "ClassPower-Desktop" /XML "$INSTDIR\ClassPower-Desktop.xml" /F'
+ !insertmacro RegisterTask "ClassPower-Desktop" rollback
  StrCpy $Step "启动客户端"
  !insertmacro CheckCmd '/Run /TN "ClassPower-LAN"'
  StrCpy $Step "等待客户端启动"
@@ -117,17 +169,18 @@ Section "Install"
  StrCpy $2 30
  poll:
  Sleep 500
- IfFileExists "$INSTDIR\started-1.5.1.txt" started
+ IfFileExists "$INSTDIR\started-${VERSION}.txt" started
  IntOp $2 $2 - 1
  IntCmp $2 0 rollback rollback poll
  started:
- Delete "$INSTDIR\started-1.5.1.txt"
+ Delete "$INSTDIR\started-${VERSION}.txt"
  Delete "$INSTDIR\ClassPower-Desktop.xml"
  Delete "$INSTDIR\ClassPower-LAN.xml"
  Delete "$INSTDIR\ClassPower-Update.xml"
+ Delete "$INSTDIR\install-error.txt"
  WriteUninstaller "$INSTDIR\Uninstall.exe"
  WriteRegStr HKLM "${KEY}" "DisplayName" "机房电源客户端"
- WriteRegStr HKLM "${KEY}" "DisplayVersion" "1.5.1"
+ WriteRegStr HKLM "${KEY}" "DisplayVersion" "${VERSION}"
  WriteRegStr HKLM "${KEY}" "InstallLocation" "$INSTDIR"
  WriteRegStr HKLM "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
  WriteRegStr HKLM "${KEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
@@ -141,9 +194,6 @@ Section "Install"
  !insertmacro TaskCmd '/End /TN "ClassPower-LAN"'
  Sleep 1000
  Delete "$INSTDIR\ClassPower.exe"
- ${If} $AddedUpdate == "1"
-  !insertmacro TaskCmd '/Delete /TN "ClassPower-Update" /F'
- ${EndIf}
  IfFileExists "$INSTDIR\ClassPower.old" restore fresh
  restore:
  Rename "$INSTDIR\ClassPower.old" "$INSTDIR\ClassPower.exe"
@@ -153,9 +203,12 @@ Section "Install"
  !insertmacro TaskCmd '/Delete /TN "ClassPower-Desktop" /F'
  !insertmacro TaskCmd '/Delete /TN "ClassPower-LAN" /F'
  failed:
+ ${If} $AddedUpdate == "1"
+  !insertmacro TaskCmd '/Delete /TN "ClassPower-Update" /F'
+ ${EndIf}
  Delete "$INSTDIR\ClassPower.new"
  FileOpen $3 "$INSTDIR\install-error.txt" w
- FileWriteUTF16LE /BOM $3 "1.5.1 $Step [$Status] $Detail$\r$\n"
+ FileWriteUTF16LE /BOM $3 "${VERSION} $Step [$Status] $Detail$\r$\n"
  FileClose $3
  MessageBox MB_ICONSTOP|MB_OK "安装失败：$Step [$Status]$\r$\n$Detail$\r$\n记录：$INSTDIR\install-error.txt" /SD IDOK
  SetErrorLevel 1
@@ -164,6 +217,7 @@ Section "Install"
 SectionEnd
 
 Section "Uninstall"
+ !insertmacro LockSetup
  ${If} ${RunningX64}
   SetRegView 64
  ${Else}
@@ -182,6 +236,7 @@ Section "Uninstall"
  Delete "$INSTDIR\desktop.key"
  Delete "$INSTDIR\started-*.txt"
  Delete "$INSTDIR\install-error.txt"
+ Delete "$INSTDIR\install-retry.txt"
  Delete "$INSTDIR\ClassPower-Desktop.xml"
  Delete "$INSTDIR\ClassPower-LAN.xml"
  Delete "$INSTDIR\ClassPower-Update.xml"

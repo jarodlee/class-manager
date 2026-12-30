@@ -100,7 +100,7 @@ go test identity.go identity_test.go
 go test update.go update_test.go
 ```
 
-首次部署生成独立的 Ed25519 签名密钥。后续发版复用同一把密钥和 release.pub；妥善离线备份私钥。已有部署请指定原签名密钥，避免旧客户端无法验证更新。更新版本时同步修改 VERSION 和 installer/setup.nsi 内的版本及启动标记。签名覆盖版本与安装包摘要，和 Windows 代码签名分别处理。
+首次部署生成独立的 Ed25519 签名密钥。后续发版复用同一把密钥和 release.pub；妥善离线备份私钥。已有部署请指定原签名密钥，避免旧客户端无法验证更新。更新版本时同步修改 VERSION 和 installer/setup.nsi 顶部的 VERSION，启动标记由它生成。签名覆盖版本与安装包摘要，和 Windows 代码签名分别处理。
 
 ## 部署与使用
 
@@ -117,6 +117,14 @@ sudo systemctl status wolpanel.service
 ```
 
 管理页使用 HTTPS 5443，HTTP 5000 提供入口。登录页允许直接下载客户端。仅向受管局域网开放端口，部署时确认 TLS 信任关系和系统时间。Windows 以管理员身份运行 ClassPowerSetup.exe，教学软件可执行 ClassPowerSetup.exe /S 静默安装。在有还原卡的电脑上先进入保存模式。
+
+### 安装时提示文件被占用
+
+1.5.2 起，安装、自动更新和卸载共用安装锁。若提示 1618，请等上一次操作结束。安装器先检查更新任务，再停止旧客户端。创建计划任务失败时，安装器依次等待 0.5、1、2、4 秒再试，最多尝试 5 次。启动进程失败或命令超时会直接报错，启动客户端的指令不重复执行。
+
+仍然失败时，请先保存工作，结束重复安装，重启电脑后单独运行新版安装包。在安装目录查看 install-error.txt 和 install-retry.txt，后者记录本机时间、任务名、次数、返回值和系统提示。可按时间核对 Windows 任务计划程序的操作日志。返回值 [1] 本身无法识别占用者。不要手动删除系统任务文件或关闭防护软件。
+
+在打包目录用 `makensis -PPO setup.nsi > expanded.txt` 导出预处理结果，再在源码根目录运行 `python3 installer/check_setup.py /path/to/expanded.txt`，可模拟短暂占用、连续失败和更新任务已存在等分支。
 
 原生 Wake-on-LAN 需要目标电脑固件和网卡支持。重启、关机和壁纸下发需要相应版本的客户端。整组操作包括被筛选隐藏的机位。首次部署建议先在测试机确认接入及更新流程。
 
