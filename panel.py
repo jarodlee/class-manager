@@ -495,6 +495,7 @@ if __name__=='__main__':
     http=Server((host,5000),app)
     tls.prepare()
     http.prepare()
+    rollout.auto_publish(devices)
     Thread(target=monitor,daemon=True).start()
     Thread(target=http.serve,daemon=True).start()
     callback=Server(('127.0.0.1',5444),wechat.app,numthreads=4,timeout=5)

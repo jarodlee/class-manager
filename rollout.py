@@ -18,7 +18,8 @@ def verify(folder=Path('.')):
 
 release=verify()
 version=release['version']
-# A staged release must not silently upgrade or discard an older approved queue.
+# Only opted-in installations advance the whole roster on release activation.
+AUTO_PUBLISH=os.getenv('WOL_AUTO_PUBLISH')=='1'
 packages={version:(release,Path('ClassPowerSetup.exe'))}
 archive=Path('previous')
 # Multiple signed releases can still have approved jobs when a new installer ships.
@@ -103,10 +104,41 @@ def publish(devices):
     count=0
     for d in candidates(devices).values():
         r=record(d)
+        r.pop('next_target',None)
         r.update(target=version,status='等待接入')
         count+=1
     save()
     return count
+
+def auto_publish(devices):
+    """Run once before serving requests. Persist the queue and high-water mark together."""
+    if not AUTO_PUBLISH or number(version)<=number(state.get('auto_version')):
+        return
+    if verify()!=release:
+        raise ValueError('Release changed since startup')
+    queued=deferred=0
+    for d in devices.values():
+        if d['disabled']:continue
+        r=record(d)
+        if r.get('version')=='legacy' or number(r.get('version'))>=number(version):continue
+        # Includes jobs and failures already recorded by a manual all-device publish.
+        if number(r.get('target'))>=number(version):continue
+        if r.get('ticket'):
+            r['next_target']=version
+            deferred+=1
+        else:
+            r.pop('next_target',None)
+            r.update(target=version,status='等待接入')
+            queued+=1
+    state['auto_version']=version
+    save()
+    print(f'自动全量下发 {version} · 新登记 {queued} 台 · 等待旧任务结束 {deferred} 台',flush=True)
+
+def advance_deferred(r):
+    if not r.get('ticket') and r.get('next_target')==version:
+        r.pop('next_target')
+        if r.get('version')!='legacy' and number(r.get('version'))<number(version):
+            r.update(target=version,status='等待接入')
 
 def heartbeat(d,data,mac,ip):
     r=record(d)
@@ -115,6 +147,7 @@ def heartbeat(d,data,mac,ip):
     v=data.get('version')
     if not number(v):v='legacy'
     r['version']=v
+    advance_deferred(r)
     target=r.get('target')
     if v=='legacy' or number(v)>=number(version) or (target in packages and number(v)>=number(target)):
         r.pop('ticket',None)
@@ -138,6 +171,8 @@ def heartbeat(d,data,mac,ip):
             r['retried']=True
             save()
             return instruction(r)
+    # An older release may just have completed or failed on this heartbeat.
+    advance_deferred(r)
     if prior!=r:save()
 
 def authorize(d,ip,mac,ticket):

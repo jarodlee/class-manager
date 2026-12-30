@@ -252,7 +252,7 @@ class Software:
             results = [j['result'] for j in batch]
             updates = None
             if can_publish:
-                updates = dict(version=p.rollout.version, limit=p.rollout.MAX_DOWNLOADS, groups={
+                updates = dict(version=p.rollout.version, automatic=p.rollout.AUTO_PUBLISH, limit=p.rollout.MAX_DOWNLOADS, groups={
                     g:self.update_plan(actor, g) for g in ('all','students','teachers','ungrouped')})
             return jsonify(rows=rows,updates=updates,revision=digest,apps=[dict(id=k,builtin=k in DEFAULTS,**v)
                        for k,v in self.catalog.items()],total=len(results),done=results.count('已执行'),

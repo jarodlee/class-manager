@@ -93,7 +93,7 @@
 <button id="publish" class="sprimary" disabled>下发更新</button>
 </div>
 <p id="updateInfo"></p><p id="updateProgress" aria-live="polite"></p>
-<p>按批下载，离线电脑接入后再排队。只重启客户端，不重启电脑。</p>
+<p><strong id="autoPublish" hidden>新版自动全量下发已开启。可按组手动补发。</strong>按批下载，离线电脑接入后再排队。只重启客户端，不重启电脑。</p>
 <div class="sstate" id="updateResult" role="status"></div>
 </div>
 <details class="scard"><summary>软件路径管理 · 超级管理员</summary>
@@ -199,6 +199,7 @@ const updateGroup=get('updateGroup'), publish=get('publish');
 function drawUpdate(){
  const info=state?.updates,plan=info?.groups[updateGroup.value];
  get('updatePanel').hidden=!info;
+ get('autoPublish').hidden=!info?.automatic;
  publish.disabled=busy||!plan?.count||!pollAt;
  set('newVersion',info?'v'+info.version:'');
  const counts=(plan||info?.groups.all)?.progress;
