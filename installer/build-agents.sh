@@ -8,6 +8,6 @@ for GOARCH in amd64 386; do
  export GOARCH
  suffix=''
  if [ "$GOARCH" = 386 ]; then suffix=32; fi
- go build -trimpath -ldflags="-s -w -H windowsgui -X main.serverAddr=$WOL_HOST" -o "client/ClassPower$suffix.exe" power.go update.go wallpaper.go desktop_windows.go controls_windows.go programs.go identity.go identity_windows.go telemetry.go telemetry_windows.go share_windows.go snapshot_upload.go
- GOROOT="$g" GO111MODULE=off "$g/bin/go" build -trimpath -ldflags="-s -w -H windowsgui -X main.serverAddr=$WOL_HOST" -o "client/ClassPowerLegacy$suffix.exe" power.go update.go wallpaper.go desktop_windows.go controls_windows.go programs.go identity.go identity_windows.go telemetry.go telemetry_windows.go share_windows.go snapshot_upload.go
+ go build -trimpath -ldflags="-s -w -H windowsgui -X main.serverAddr=$WOL_HOST" -o "client/ClassPower$suffix.exe" power.go update.go wallpaper.go desktop_windows.go controls_windows.go programs.go identity.go identity_windows.go telemetry.go telemetry_windows.go share_windows.go snapshot_size.go snapshot_upload.go
+ GOROOT="$g" GO111MODULE=off "$g/bin/go" build -trimpath -ldflags="-s -w -H windowsgui -X main.serverAddr=$WOL_HOST" -o "client/ClassPowerLegacy$suffix.exe" power.go update.go wallpaper.go desktop_windows.go controls_windows.go programs.go identity.go identity_windows.go telemetry.go telemetry_windows.go share_windows.go snapshot_size.go snapshot_upload.go
 done

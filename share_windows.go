@@ -159,20 +159,25 @@ func snapshot(c http.Client, id string, macs []string, localIP string) {
 
 func sharedDesktopImage() []byte {
 	user, gdi := shareUser, syscall.NewLazyDLL("gdi32.dll")
-	sw, _, _ := user.NewProc("GetSystemMetrics").Call(0)
-	sh, _, _ := user.NewProc("GetSystemMetrics").Call(1)
-	if sw == 0 || sh == 0 || sw > 32768 || sh > 32768 {
-		return nil
-	}
-	w, h := sw, sh
-	if sw > 1280 || sh > 1280 {
-		if sw >= sh {
-			w, h = 1280, sh*1280/sw
-		} else {
-			w, h = sw*1280/sh, 1280
+	// snapshot holds this OS thread. Use physical coordinates only for the
+	// blit, leaving the notice and its cancel hit test in their original DPI.
+	dpi := user.NewProc("SetThreadDpiAwarenessContext")
+	if dpi.Find() == nil {
+		if previous, _, _ := dpi.Call(^uintptr(2)); previous != 0 { // PER_MONITOR_AWARE (-3)
+			defer dpi.Call(previous)
 		}
 	}
-	if w < 64 || h < 64 {
+	// EnumDisplaySettingsW reports physical pixels even on Windows 7, where
+	// thread DPI awareness is unavailable. NULL selects the primary display.
+	var mode displayModeW
+	mode.size = uint16(unsafe.Sizeof(mode))
+	const currentSettings = 0xffffffff
+	found, _, _ := user.NewProc("EnumDisplaySettingsW").Call(0, currentSettings, uintptr(unsafe.Pointer(&mode)))
+	if found == 0 {
+		return nil
+	}
+	sw, sh, w, h := mode.snapshotSize()
+	if w == 0 || h == 0 {
 		return nil
 	}
 	screen, _, _ := user.NewProc("GetDC").Call(0)

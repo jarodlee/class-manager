@@ -53,7 +53,7 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| cards.py、device_card.html、telemetry*.go、share_windows.go、snapshot_upload.go | 单次截图、缩略图和网卡速率 |
+| cards.py、device_card.html、telemetry*.go、share_windows.go、snapshot_size.go、snapshot_upload.go | 单次截图、缩略图和网卡速率 |
 | panel.py、index.html | 登录、设备分组、电源控制和网页 |
 | software.py、software.html、controls_windows.go、programs.go | 应用目录、桌面操作及执行反馈 |
 | walls.py、rollout.py | 图片库、客户端升级、任务记录 |
@@ -97,6 +97,7 @@ python3 installer/release.py init
 sh installer/build-agents.sh
 sh installer/package.sh
 go test telemetry.go telemetry_test.go
+go test snapshot_size.go snapshot_size_test.go
 go test snapshot_upload.go snapshot_upload_test.go
 go test programs.go programs_test.go
 go test identity.go identity_test.go
