@@ -15,7 +15,7 @@ Var Attempt
 Var Delay
 !ifdef REPAIR_UPDATE
  !include "WordFunc.nsh"
- Name "机房电源客户端 · 更新修复"
+ Name "机房电源客户端 · 更新修复 R2"
  OutFile "ClassPowerRepair-${VERSION}.exe"
 !else
  Name "机房电源客户端"
@@ -41,6 +41,14 @@ LoadLanguageFile "${NSISDIR}\Contrib\Language files\SimpChinese.nlf"
  Pop $1
  DetailPrint "任务计划程序返回 $0  $1"
 !macroend
+!ifdef REPAIR_UPDATE
+!macro ReadUpdateTask
+ nsExec::ExecToStack /TIMEOUT=15000 '"$PLUGINSDIR\CheckUpdateTask.exe" "$INSTDIR\ClassPowerUpdate.exe"'
+ Pop $0
+ Pop $1
+ DetailPrint "更新任务检查 [$0] $1"
+!macroend
+!endif
 !macro CheckCmd args
  !insertmacro TaskCmd '${args}'
  ${If} $0 != 0
@@ -157,8 +165,12 @@ Section "Install"
  # A task can exist but be disabled or point at an outdated executable.
  # Never run the previously staged package. Keep the repaired task on rollback
  # for the existing client, and keep diagnostic data local to this PC.
+ InitPluginsDir
+ ClearErrors
+ File /oname=$PLUGINSDIR\CheckUpdateTask.exe "CheckUpdateTask.exe"
+ IfErrors failed
  StrCpy $Step "修复更新任务"
- !insertmacro TaskCmd '/Query /TN "ClassPower-Update" /FO LIST /V'
+ !insertmacro ReadUpdateTask
  ${GetTime} "" "L" $R0 $R1 $R2 $R3 $R4 $R5 $R6
  ClearErrors
  FileOpen $3 "$INSTDIR\repair-task.txt" w
@@ -168,7 +180,7 @@ Section "Install"
  ${EndIf}
  !insertmacro RegisterTask "ClassPower-Update" failed
  StrCpy $Step "核对更新任务"
- !insertmacro TaskCmd '/Query /TN "ClassPower-Update" /FO LIST /V'
+ !insertmacro ReadUpdateTask
  StrCpy $Status "$0"
  StrCpy $Detail "$1"
  ClearErrors

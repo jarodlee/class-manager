@@ -8,16 +8,22 @@ source = Path(sys.argv[1]).read_text(encoding='utf-8-sig')
 version = (Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip()
 assert f'started-{version}.txt' in source and f'"FileVersion" "{version}"' in source
 assert source.count('CreateMutexW(') == 2 and source.count('SetErrorLevel 1618') == 2
-assert source.index('/Query /TN') < source.index('/Create /TN') < source.index('/End /TN') < source.index('Rename ')
+assert source.index('/Create /TN') < source.index('/End /TN') < source.index('Rename ')
 assert source.count('/Create /TN') == 3
 assert source.count('Sleep $Delay') == 3
 repair = f'OutFile "ClassPowerRepair-{version}.exe"' in source
 if repair:
     assert source.index('StrCmp $5 "2" repair_confirm') < source.index('/SD IDNO IDYES') < source.index('SetOutPath')
-    assert source.count('/Query /TN "ClassPower-Update"') == 2
+    probe = r'"$PLUGINSDIR\CheckUpdateTask.exe" "$INSTDIR\ClassPowerUpdate.exe"'
+    assert '/Query /TN' not in source and '/FO LIST' not in source
+    assert source.count(probe) == 2
+    assert source.index(probe) < source.index('/Create /TN') < source.rindex(probe) < source.index('/End /TN')
     assert '/Run /TN "ClassPower-Update"' not in source
     assert 'StrCpy $AddedUpdate "1"' not in source
 else:
+    probe = '/Query /TN'
+    assert source.index(probe) < source.index('/Create /TN')
+    assert 'CheckUpdateTask.exe' not in source
     assert 'OutFile "ClassPowerSetup.exe"' in source
 # Ignore the shared time-formatting function body. File and process I/O are mocked.
 source = re.sub(r'(?ms)^\.GetTime_inst:.*?^GetTime_inst_DONE:', 'GetTime_inst_DONE:', source)
@@ -27,7 +33,7 @@ labels = {s[:-1]: i for i, s in enumerate(lines) if s.endswith(':')}
 
 def simulate(task, replies, exists=False, recheck=True):
     create = next(i for i, s in enumerate(lines) if f'/Create /TN "{task}"' in s)
-    start = '/Query /TN' if task == 'ClassPower-Update' else 'StrCpy $Attempt 0'
+    start = probe if task == 'ClassPower-Update' else 'StrCpy $Attempt 0'
     pc = max(i for i in range(create) if start in lines[i])
     registers = {}
     sleeps = []
@@ -36,7 +42,7 @@ def simulate(task, replies, exists=False, recheck=True):
         line = lines[pc]
         pc += 1
         op, *args = line.replace('`', '').replace('"', '').split()
-        if '/Query /TN' in line:
+        if probe in line:
             registers['$0'] = '0' if (exists if pc <= create else recheck) else '1'
         elif '/Create /TN' in line:
             assert pc - 1 == create
