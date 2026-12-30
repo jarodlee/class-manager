@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory() as temp:
         data = dict(revision=revision, name='测试老师', code=code, scope='students',rights=['status','wake'])
         return admin.post('/wechat/access',json={**data,**kwargs},**opts).status_code
 
-    for path in ('/state','/wechat','/class-manager/wechat','/action','/agent','/client'):
+    for path in ('/state','/wechat','/class-manager/wechat','/action','/agent','/client','/fix'):
         assert browser.get(path,base_url=base,headers=headers).status_code == 404
     assert browser.get('/',base_url=base).status_code == 404
     moved = browser.get('/?ignored=1',base_url=old,headers=headers)

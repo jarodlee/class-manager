@@ -13,8 +13,14 @@ Var TaskTool
 Var AddedUpdate
 Var Attempt
 Var Delay
-Name "机房电源客户端"
-OutFile "ClassPowerSetup.exe"
+!ifdef REPAIR_UPDATE
+ !include "WordFunc.nsh"
+ Name "机房电源客户端 · 更新修复"
+ OutFile "ClassPowerRepair-${VERSION}.exe"
+!else
+ Name "机房电源客户端"
+ OutFile "ClassPowerSetup.exe"
+!endif
 RequestExecutionLevel admin
 InstallDir "$PROGRAMFILES\ClassPower"
 SetCompressor /SOLID lzma
@@ -108,6 +114,20 @@ Section "Install"
  ${Else}
   SetRegView 32
  ${EndIf}
+!ifdef REPAIR_UPDATE
+ # This package is launched manually, never by the task being repaired.
+ IfFileExists "$INSTDIR\ClassPower.exe" 0 not_applicable
+ ReadRegStr $4 HKLM "${KEY}" "DisplayVersion"
+ StrCmp $4 "" not_applicable
+ ${VersionCompare} "$4" "${VERSION}" $5
+ StrCmp $5 "2" repair_confirm
+ not_applicable:
+ MessageBox MB_OK|MB_ICONINFORMATION "没有检测到需要升级的旧客户端。已跳过，未修改本机。" /SD IDOK
+ Goto done
+ repair_confirm:
+ MessageBox MB_YESNO|MB_ICONQUESTION "已安装 $4。是否修复本机更新任务并升级到 ${VERSION}？$\r$\n将重启客户端，不会重启电脑。" /SD IDNO IDYES +2
+ Goto done
+!endif
  SetOutPath "$INSTDIR"
  SetOverwrite on
  StrCpy $AddedUpdate "0"
@@ -133,6 +153,35 @@ Section "Install"
  File "ClassPower-Update.xml"
  IfErrors failed
  Delete "$INSTDIR\install-retry.txt"
+!ifdef REPAIR_UPDATE
+ # A task can exist but be disabled or point at an outdated executable.
+ # Never run the previously staged package. Keep the repaired task on rollback
+ # for the existing client, and keep diagnostic data local to this PC.
+ StrCpy $Step "修复更新任务"
+ !insertmacro TaskCmd '/Query /TN "ClassPower-Update" /FO LIST /V'
+ ${GetTime} "" "L" $R0 $R1 $R2 $R3 $R4 $R5 $R6
+ ClearErrors
+ FileOpen $3 "$INSTDIR\repair-task.txt" w
+ ${IfNot} ${Errors}
+  FileWriteUTF16LE /BOM $3 "$R2-$R1-$R0 $R4:$R5:$R6  $4 -> ${VERSION}$\r$\n修复前 [$0] $1$\r$\n"
+  FileClose $3
+ ${EndIf}
+ !insertmacro RegisterTask "ClassPower-Update" failed
+ StrCpy $Step "核对更新任务"
+ !insertmacro TaskCmd '/Query /TN "ClassPower-Update" /FO LIST /V'
+ StrCpy $Status "$0"
+ StrCpy $Detail "$1"
+ ClearErrors
+ FileOpen $3 "$INSTDIR\repair-task.txt" a
+ ${IfNot} ${Errors}
+  FileSeek $3 0 END
+  FileWriteUTF16LE /BOM $3 "修复后 [$Status] $Detail$\r$\n"
+  FileClose $3
+ ${EndIf}
+ ${If} $Status != "0"
+  Goto failed
+ ${EndIf}
+!else
  # Check the update task before stopping a working client. Do not re-register
  # the task running a silent update.
  !insertmacro TaskCmd '/Query /TN "ClassPower-Update"'
@@ -141,6 +190,7 @@ Section "Install"
   !insertmacro RegisterTask "ClassPower-Update" failed
   StrCpy $AddedUpdate "1"
  ${EndIf}
+!endif
  !insertmacro TaskCmd '/End /TN "ClassPower-Desktop"'
  !insertmacro TaskCmd '/End /TN "ClassPower-LAN"'
  Sleep 1500
@@ -237,6 +287,7 @@ Section "Uninstall"
  Delete "$INSTDIR\started-*.txt"
  Delete "$INSTDIR\install-error.txt"
  Delete "$INSTDIR\install-retry.txt"
+ Delete "$INSTDIR\repair-task.txt"
  Delete "$INSTDIR\ClassPower-Desktop.xml"
  Delete "$INSTDIR\ClassPower-LAN.xml"
  Delete "$INSTDIR\ClassPower-Update.xml"

@@ -205,9 +205,10 @@ def guard():
         if not secure or not ip.startswith(prefix):abort(403)
         return
     request.local_mac=bool(macip and trusted) and ip==macip and neigh(macip).get(macip)==trusted
-    if request.path=='/client' and request.method in ('GET','HEAD'):
+    if request.path in ('/client','/fix') and request.method in ('GET','HEAD'):
+        if request.path=='/fix' and not ip.startswith(prefix):abort(403)
         if secure or request.local_mac:return
-        return redirect('https://'+host+':5443/client')
+        return redirect('https://'+host+':5443'+request.path)
     if not secure and not request.local_mac:
         if request.method in ('GET','HEAD') and request.path in pages:return redirect('https://'+host+':5443'+request.path)
         abort(403)
@@ -328,6 +329,13 @@ def traffic_data():
 @app.get('/client')
 def client():
     return send_file('ClassPowerSetup.exe',as_attachment=True,mimetype='application/octet-stream')
+
+@app.get('/fix')
+def manual_repair():
+    # Only serve the matching installer. Never put this in the automatic queue.
+    path=Path(app.root_path)/f'ClassPowerRepair-{rollout.version}.exe'
+    if not path.is_file():abort(404)
+    return send_file(path,as_attachment=True,mimetype='application/octet-stream')
 
 @app.get('/state')
 def state():

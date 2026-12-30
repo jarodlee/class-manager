@@ -12,6 +12,22 @@ with tempfile.TemporaryDirectory() as tmp:
     url='https://192.0.2.5:5443'
     opts=dict(base_url=base,environ_base={'REMOTE_ADDR':p.macip})
     agent=dict(base_url=url,environ_base={'REMOTE_ADDR':ip})
+    # Local repair is a separate, version-bound manual download, not an update job.
+    from pathlib import Path
+    from unittest.mock import patch
+    with patch.object(p.app,'root_path',tmp):
+        assert c.get('/fix',**agent).status_code==404
+        Path(tmp,'ClassPowerRepair-0.0.1.exe').write_bytes(b'old')
+        assert c.get('/fix',**agent).status_code==404
+        Path(tmp,f'ClassPowerRepair-{r.version}.exe').write_bytes(b'repair')
+        redirected=c.get('/fix',base_url=base,environ_base={'REMOTE_ADDR':ip})
+        assert redirected.status_code==302 and redirected.location==url+'/fix'
+        assert c.get('/fix',**agent).data==b'repair'
+        assert c.get('/fix',**opts).data==b'repair'
+        assert c.get('/fix',base_url=url,environ_base={'REMOTE_ADDR':'203.0.113.1'}).status_code==403
+        assert c.post('/fix',**agent).status_code!=200
+        assert not r.records
+    print('PASS: LAN repair download, version isolation, redirection and empty queue')
     def beat(v=None,**kwargs):
         a=c.post('/agent',json=dict(macs=[mac],uptime=200,version=v,**kwargs),**agent)
         assert a.status_code==200

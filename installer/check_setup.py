@@ -11,13 +11,21 @@ assert source.count('CreateMutexW(') == 2 and source.count('SetErrorLevel 1618')
 assert source.index('/Query /TN') < source.index('/Create /TN') < source.index('/End /TN') < source.index('Rename ')
 assert source.count('/Create /TN') == 3
 assert source.count('Sleep $Delay') == 3
+repair = f'OutFile "ClassPowerRepair-{version}.exe"' in source
+if repair:
+    assert source.index('StrCmp $5 "2" repair_confirm') < source.index('/SD IDNO IDYES') < source.index('SetOutPath')
+    assert source.count('/Query /TN "ClassPower-Update"') == 2
+    assert '/Run /TN "ClassPower-Update"' not in source
+    assert 'StrCpy $AddedUpdate "1"' not in source
+else:
+    assert 'OutFile "ClassPowerSetup.exe"' in source
 # Ignore the shared time-formatting function body. File and process I/O are mocked.
 source = re.sub(r'(?ms)^\.GetTime_inst:.*?^GetTime_inst_DONE:', 'GetTime_inst_DONE:', source)
 lines = [s.strip() for s in source.splitlines() if s.strip() not in ('', '"') and not s.startswith('!')]
 labels = {s[:-1]: i for i, s in enumerate(lines) if s.endswith(':')}
 
 
-def simulate(task, replies, exists=False):
+def simulate(task, replies, exists=False, recheck=True):
     create = next(i for i, s in enumerate(lines) if f'/Create /TN "{task}"' in s)
     start = '/Query /TN' if task == 'ClassPower-Update' else 'StrCpy $Attempt 0'
     pc = max(i for i in range(create) if start in lines[i])
@@ -29,7 +37,7 @@ def simulate(task, replies, exists=False):
         pc += 1
         op, *args = line.replace('`', '').replace('"', '').split()
         if '/Query /TN' in line:
-            registers['$0'] = '0' if exists else '1'
+            registers['$0'] = '0' if (exists if pc <= create else recheck) else '1'
         elif '/Create /TN' in line:
             assert pc - 1 == create
             registers['$0'] = next(replies)
@@ -61,7 +69,11 @@ def simulate(task, replies, exists=False):
     raise AssertionError('retry did not terminate')
 
 
-assert simulate('ClassPower-Update', [], exists=True) == ('ok', [])
+if repair:
+    assert simulate('ClassPower-Update', ['1', '0'], exists=True) == ('ok', [500])
+    assert simulate('ClassPower-Update', ['0'], recheck=False) == ('failed', [])
+else:
+    assert simulate('ClassPower-Update', [], exists=True) == ('ok', [])
 for name in ('ClassPower-Update', 'ClassPower-LAN', 'ClassPower-Desktop'):
     failure = 'failed' if name.endswith('Update') else 'rollback'
     for n in range(5):
@@ -69,4 +81,4 @@ for name in ('ClassPower-Update', 'ClassPower-LAN', 'ClassPower-Desktop'):
     assert simulate(name, ['1'] * 5) == (failure, [500, 1000, 2000, 4000])
     for code in ('timeout', 'error'):
         assert simulate(name, [code]) == (failure, [])
-print('PASS: 25 simulated NSIS registration paths, existing update task and bounded backoff')
+print('PASS: simulated NSIS task registration, recheck and bounded backoff' if repair else 'PASS: simulated NSIS task registration, skip existing task and bounded backoff')

@@ -4,6 +4,6 @@ set -eu
 python3 installer/tasks.py
 build=$(mktemp -d)
 cp installer/*.xml installer/setup.nsi client/ClassPower*.exe "$build/"
-(cd "$build" && makensis -WX setup.nsi)
-cp "$build/ClassPowerSetup.exe" .
+(cd "$build" && makensis -WX setup.nsi && makensis -WX -DREPAIR_UPDATE setup.nsi)
+cp "$build/ClassPowerSetup.exe" "$build/ClassPowerRepair-$(cat VERSION).exe" .
 python3 installer/release.py
