@@ -91,19 +91,15 @@ func launchApp(id, path string) string {
 		switch id {
 		case "paint":
 			paths = []string{filepath.Join(os.Getenv("SystemRoot"), "System32", "mspaint.exe")}
-		case "chrome", "typing":
+		case "typing":
+			paths = typingPaths()
+		case "chrome":
 			for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"} {
 				if root := os.Getenv(env); root != "" {
-					if id == "chrome" {
-						paths = append(paths, filepath.Join(root, "Google", "Chrome", "Application", "chrome.exe"))
-					} else {
-						for _, folder := range []string{"TypeEasy", "TypeEasy 2016", "TypeEasy 2013", "TypeEasy 2010", "金山打字通"} {
-							paths = append(paths, filepath.Join(root, "Kingsoft", folder, "TypeEasy.exe"))
-						}
-					}
+					paths = append(paths, filepath.Join(root, "Google", "Chrome", "Application", "chrome.exe"))
 				}
 			}
-			if id == "chrome" && os.Getenv("LOCALAPPDATA") != "" {
+			if os.Getenv("LOCALAPPDATA") != "" {
 				paths = append(paths, filepath.Join(os.Getenv("LOCALAPPDATA"), "Google", "Chrome", "Application", "chrome.exe"))
 			}
 		default:

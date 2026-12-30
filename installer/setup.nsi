@@ -1,7 +1,7 @@
 Unicode true
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
-!define VERSION "1.5.2"
+!define VERSION "1.5.3"
 !include "x64.nsh"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassPower-LAN"
 !include "WinVer.nsh"

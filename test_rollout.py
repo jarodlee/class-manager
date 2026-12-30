@@ -88,3 +88,36 @@ with tempfile.TemporaryDirectory() as tmp:
     assert batch('teachers').json['count']==3
     assert set(sent)==set(x['name'] for x in teachers)
     print('PASS: teacher login, counts, separate updates and wake, invalid and mixed scopes')
+
+    # New releases must preserve both older pending jobs and visible failures.
+    from unittest.mock import patch
+    with tempfile.TemporaryDirectory() as archive_test:
+        import json
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        here=Path.cwd()
+        try:
+            os.chdir(archive_test)
+            signer=Ed25519PrivateKey.generate()
+            Path('release.pub').write_text(signer.public_key().public_bytes_raw().hex())
+            for folder,v in [('.', '1.5.3'),('previous','1.5.2'),('previous/1.5.1','1.5.1')]:
+                directory=Path(folder)
+                directory.mkdir(exist_ok=True)
+                payload=v.encode()
+                sha=hashlib.sha256(payload).hexdigest()
+                signature=signer.sign(f'ClassPower/windows-amd64/{v}/{sha}'.encode()).hex()
+                (directory/'ClassPowerSetup.exe').write_bytes(payload)
+                (directory/'release.json').write_text(json.dumps(dict(version=v,sha256=sha,signature=signature)))
+            with patch.dict(os.environ,STATE_DIRECTORY=archive_test):
+                importlib.reload(r)
+                assert set(r.packages)=={'1.5.1','1.5.2','1.5.3'}
+                dev=dict(id='test',job=None)
+                r.record(dev).update(version='1.5.0',target='1.5.2',status='安装任务启动失败')
+                assert not r.heartbeat(dev,dict(version='1.5.0'),mac,ip)
+                assert r.status(dev)=='1.5.2 · 安装任务启动失败'
+                r.record(dev).update(target='1.5.1',status='等待接入')
+                job=r.heartbeat(dev,dict(version='1.5.0'),mac,ip)
+                assert job['release']['version']=='1.5.1' and r.packages['1.5.1'][1].read_bytes()==b'1.5.1'
+        finally:
+            os.chdir(here)
+            importlib.reload(r)
+    print('PASS: preserve two signed earlier targets and visible update errors')

@@ -1,6 +1,27 @@
 package main
 
-import "strings"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Only the built-in typing button can use this fixed per-user location.
+// Resolve it in the interactive session, never under the system account.
+func typingPaths() []string {
+	var paths []string
+	if root := os.Getenv("LOCALAPPDATA"); filepath.IsAbs(root) && !strings.HasPrefix(root, `\\`) {
+		paths = append(paths, filepath.Join(root, "Typeeasy", "TypeEasy.exe"))
+	}
+	for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"} {
+		if root := os.Getenv(env); root != "" {
+			for _, folder := range []string{"TypeEasy", "TypeEasy 2016", "TypeEasy 2013", "TypeEasy 2010", "金山打字通"} {
+				paths = append(paths, filepath.Join(root, "Kingsoft", folder, "TypeEasy.exe"))
+			}
+		}
+	}
+	return paths
+}
 
 // A catalog entry is a local application file, never a shell command or an argument list.
 func programPath(s string) bool {

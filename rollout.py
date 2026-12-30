@@ -21,10 +21,15 @@ version=release['version']
 # A staged release must not silently upgrade or discard an older approved queue.
 packages={version:(release,Path('ClassPowerSetup.exe'))}
 archive=Path('previous')
-if (archive/'release.json').is_file():
-    previous=verify(archive)
-    if number(previous['version'])<number(version):
-        packages[previous['version']]=(previous,archive/'ClassPowerSetup.exe')
+# Multiple signed releases can still have approved jobs when a new installer ships.
+for folder in [archive, *sorted(archive.glob('*'))]:
+    if folder!=archive and not number(folder.name):continue
+    if not (folder/'release.json').is_file():continue
+    previous=verify(folder)
+    older=previous['version']
+    if folder!=archive and folder.name!=older:raise ValueError('Archive version mismatch')
+    if number(older)<number(version):
+        packages.setdefault(older,(previous,folder/'ClassPowerSetup.exe'))
 
 file=Path(os.getenv('STATE_DIRECTORY','/var/lib/wolpanel'))/'rollout.json'
 state=json.loads(file.read_text()) if file.exists() else {}
@@ -79,7 +84,7 @@ def status(d,online=False):
     if online and r.get('target') in packages and r.get('status')=='等待接入':
         return '排队中'
     if r.get('target')==version:return r['status']
-    if r.get('target') in packages and (r.get('ticket') or r.get('status')=='等待接入'):
+    if r.get('target') in packages and r.get('status'):
         return r['target']+' · '+r['status']
     return '可更新' if v else '未上报版本'
 
