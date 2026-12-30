@@ -4,7 +4,7 @@
 <meta name="theme-color" content="#f4f7fb">
 <title>{{brand.title}}</title>
 <style nonce="{{nonce}}">
-*{box-sizing:border-box}body{font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;background:#f4f7fb;color:#142c44;margin:0}main{width:min(94%,680px);margin:auto;padding:28px 6px max(38px,env(safe-area-inset-bottom))}header,.line,.buttons{display:flex;align-items:center;justify-content:space-between;gap:8px}header{margin-bottom:20px}h1,h2,p{margin:0}h1{font-size:26px;letter-spacing:-.5px}h2{font-size:18px;overflow-wrap:anywhere}p,small{color:#506781;overflow-wrap:anywhere}p{margin:8px 0 15px}small{font-size:13px}input,button{font:inherit;font-size:16px;color:inherit;border-radius:12px;min-height:46px;border:1px solid #d6e0ed;background:#fff;padding:10px 14px}input{width:100%;margin:7px 0 15px}button{cursor:pointer;font-weight:550}button:disabled{opacity:.46;cursor:default}button.main{background:#1462c8;color:white;border-color:#1462c8}button.text{background:none;border:none;font-size:14px;color:#426387;padding:8px}button.red{color:#aa3133;background:#fff7f7;border-color:#f3d9d9}button.wake{color:#08684f;background:#edf9f4;border-color:#c7e9dd}section,article,.box{background:#fff;border-radius:18px;border:1px solid #e0e7f0;padding:19px;margin-bottom:12px}article{padding:15px}.buttons{margin-top:13px}.buttons button{flex:1;padding:9px 3px;font-size:15px}#summary{background:#133357;color:white;border:none}#summary p,#summary small{color:#ccdef5}#summary p{margin-bottom:0}#code{display:block;font:600 clamp(25px,8vw,38px)/1.6 ui-monospace,monospace;letter-spacing:3px;color:#155ab6;margin:16px 0}.full{width:100%}.tag{font-size:13px;color:#4b6177;background:#eff3f8;padding:4px 10px;border-radius:28px;white-space:nowrap}.on{color:#10654e;background:#dbf6ec}.busy{color:#955208;background:#fff1d9}#feed{position:sticky;top:8px;z-index:2;background:#162d48;color:white;border-radius:12px;padding:12px;margin:12px 0;overflow-wrap:anywhere}#feed:empty,[hidden]{display:none!important}#mask{position:fixed;inset:0;z-index:3;background:#10203980;padding:15px;display:grid;place-items:center}#box{width:min(100%,420px);max-height:88vh;overflow:auto;padding:20px}#names{max-height:32vh;overflow:auto;overflow-wrap:anywhere;font-size:14px}#filter{margin:0 0 12px}#clock{display:block;margin:10px 0}#leave{margin-top:14px}.hint{display:block;margin:10px 2px}.badge{display:grid;place-items:center;width:43px;height:43px;border-radius:15px;background:#1462c8;color:white;margin-right:4px}.title{display:flex;align-items:center;gap:8px}svg{display:block}button:focus-visible,input:focus-visible{outline:3px solid #82b9f1}#apply{margin-top:10px}
+*{box-sizing:border-box}body{font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;background:#f4f7fb;color:#142c44;margin:0}main{width:min(94%,680px);margin:auto;padding:28px 6px max(38px,env(safe-area-inset-bottom))}header,.line,.buttons{display:flex;align-items:center;justify-content:space-between;gap:8px}header{margin-bottom:20px}h1,h2,p{margin:0}h1{font-size:26px;letter-spacing:-.5px}h2{font-size:18px;overflow-wrap:anywhere}p,small{color:#506781;overflow-wrap:anywhere}p{margin:8px 0 15px}small{font-size:13px}input,button{font:inherit;font-size:16px;color:inherit;border-radius:12px;min-height:46px;border:1px solid #d6e0ed;background:#fff;padding:10px 14px}input{width:100%;margin:7px 0 15px}button{cursor:pointer;font-weight:550}button:disabled{opacity:.46;cursor:default}button.main{background:#1462c8;color:white;border-color:#1462c8}button.text{background:none;border:none;font-size:14px;color:#426387;padding:8px}button.red{color:#aa3133;background:#fff7f7;border-color:#f3d9d9}button.wake{color:#08684f;background:#edf9f4;border-color:#c7e9dd}section,article,.box{background:#fff;border-radius:18px;border:1px solid #e0e7f0;padding:19px;margin-bottom:12px}article{padding:15px}.buttons{margin-top:13px}.buttons button{flex:1;padding:9px 3px;font-size:15px}#summary{background:#133357;color:white;border:none}#summary p,#summary small{color:#ccdef5}#summary p{margin-bottom:0}#code{display:block;font:600 clamp(25px,8vw,38px)/1.6 ui-monospace,monospace;letter-spacing:3px;color:#155ab6;margin:16px 0}.full{width:100%}.tag{font-size:13px;color:#4b6177;background:#eff3f8;padding:4px 10px;border-radius:28px;white-space:nowrap}.on{color:#10654e;background:#dbf6ec}.busy{color:#955208;background:#fff1d9}#feed{position:sticky;top:8px;z-index:2;background:#162d48;color:white;border-radius:12px;padding:12px;margin:12px 0;overflow-wrap:anywhere}#feed:empty,[hidden]{display:none!important}#mask{position:fixed;inset:0;z-index:3;background:#10203980;padding:15px;display:grid;place-items:center}#box{width:min(100%,420px);max-height:88vh;overflow:auto;padding:20px}#names{max-height:32vh;overflow:auto;overflow-wrap:anywhere;font-size:14px}#filter{margin:0;flex:1;min-width:0}#clock{display:block;margin:10px 0}#leave{margin-top:14px}.hint{display:block;margin:10px 2px}.badge{display:grid;place-items:center;width:43px;height:43px;border-radius:15px;background:#1462c8;color:white;margin-right:4px}.title{display:flex;align-items:center;gap:8px}svg{display:block}button:focus-visible,input:focus-visible{outline:3px solid #82b9f1}#apply{margin-top:10px}
 #groups{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:#e4ebf5;border-radius:14px;margin-bottom:14px;padding:4px}
 #groups button{padding:7px 0;min-width:0;font-size:13px;border:none;background:transparent;color:#4b637d}
 #groups button[aria-pressed=true]{background:#fff;color:#145cb4;box-shadow:0 1px 4px #173f661a}
@@ -30,6 +30,15 @@ header{gap:4px}header h1{font-size:clamp(16px,4.55vw,24px);letter-spacing:0;line
 #deviceEditor select{display:block;width:100%;font:inherit;font-size:16px;min-height:46px;border-radius:12px;border:1px solid #d6e0ed;background:white;color:inherit;padding:10px;margin:7px 0}
 #deviceError{color:#aa3133;font-size:14px}
 #deviceError:empty{display:none}
+.deviceFilters,.filterInfo{display:flex;gap:8px;align-items:center}
+#deviceStatus{flex:none;width:9.6em;font:inherit;font-size:16px;min-height:46px;border:1px solid #d6e0ed;border-radius:12px;padding:6px 8px;background:white;color:inherit}
+#deviceStatus.active{background:#edf5ff;color:#124e9c;border-color:#86afe5}
+#deviceStatus:focus-visible{outline:3px solid #82b9f1}
+.filterInfo{flex-wrap:wrap;gap:0 10px;margin:4px 0}
+#matchCount{color:#1558a5;font-weight:600}
+#resetFilter{margin-left:auto;min-height:40px;color:#1558a5}
+.updateIssue{color:#a33a2b}
+@media(max-width:360px){.deviceFilters{flex-wrap:wrap}#filter{flex-basis:100%}#deviceStatus{width:100%}}
 </style></head>
 <body><main>
 <header><div class="title">{% if brand.logo %}<img class="school" src="{{brand.logo}}" alt="{{brand.owner}}校徽">{% endif %}<h1>{{brand.title}}</h1></div><button class="text" id="refresh">刷新</button></header>
@@ -44,8 +53,13 @@ header{gap:4px}header h1{font-size:clamp(16px,4.55vw,24px);letter-spacing:0;line
 <nav class="stabs" id="switcher" hidden aria-label="控制功能"><button id="powerTab" aria-pressed="true">电源控制</button><button id="softTab" aria-pressed="false">软件控制</button><button id="trafficTab" aria-pressed="false">访问简报</button></nav>
 <div id="ready" hidden><section id="summary"><div class="line"><h2 id="scope"></h2><small id="user"></small></div><p id="stats"></p></section>
 <nav id="groups" aria-label="电脑分组" hidden></nav>
-<section id="batch" hidden><h2 id="batchTitle">整组操作</h2><small>搜索不会缩小批量操作范围。</small><div id="groupActions" class="buttons"></div></section>
-<input id="filter" type="search" placeholder="搜索电脑名称" aria-label="搜索电脑名称"><small id="clock"></small><div id="rows"></div></div>
+<section id="batch" hidden><h2 id="batchTitle">整组操作</h2><small>搜索和筛选不会缩小批量操作范围。</small><div id="groupActions" class="buttons"></div></section>
+<div class="deviceFilters">
+<input id="filter" type="search" placeholder="搜索电脑名称" aria-label="搜索电脑名称">
+<select id="deviceStatus" aria-label="按设备状态筛选" hidden></select>
+</div>
+<div class="filterInfo"><small id="matchCount" role="status"></small><small id="clock"></small><button type="button" class="text" id="resetFilter" hidden>重置</button></div>
+<div id="rows"></div></div>
 <!--traffic-->
 <!--software-->
 <button id="leave" class="text full" hidden>解除本机授权</button>
@@ -127,6 +141,53 @@ $('deviceForm').onsubmit=async e=>{
   controls.forEach(el=>el.disabled=false);
   if(saved)refresh()
 };
+const statusSelect=$('deviceStatus');
+const connectionFilters=[
+  ['all','全部状态',()=>true],['live','在线',d=>d.online],
+  ['off','未响应',d=>model.fresh&&!d.online],['ready','已接入',d=>d.managed],
+  ['network','仅网络在线',d=>d.online&&!d.managed],['busy','操作中',d=>d.busy]
+];
+function clientState(d){
+  if(!d.version)return 'missing';
+  if(['已是最新','版本较新'].includes(d.update))return 'current';
+  if(/(排队中|等待下载|已请求安装包|安装中)$/.test(d.update))return 'updating';
+  return 'upgrade'
+}
+const updateIssue=d=>/失败|超时|未通过|异常/.test(d.update);
+const updateFilters=[
+  ['upgrade','待更新',d=>clientState(d)==='upgrade'],
+  ['issue','更新异常',updateIssue],
+  ['waiting','等待接入',d=>d.update?.endsWith('等待接入')],
+  ['missing','疑似未安装',d=>clientState(d)==='missing'],
+  ['current','已是最新',d=>clientState(d)==='current'],
+  ['updating','更新中',d=>clientState(d)==='updating']
+];
+function clientLabel(d){
+  if(!d.version)return '疑似未安装 · 从未上报版本';
+  if(d.version==='legacy')return '待更新 · 需手动覆盖安装';
+  return 'v'+d.version+' · '+(d.update==='可更新'?'待更新':d.update)
+}
+function statusPredicate(rows,status){
+  statusSelect.hidden=!status;
+  if(!status){statusSelect.replaceChildren();return ()=>true}
+  const options=model.superadmin?connectionFilters.concat(updateFilters):connectionFilters;
+  // Keep the native picker and its selection stable across heartbeat refreshes.
+  if(statusSelect.length!==options.length){
+    statusSelect.replaceChildren(...options.map(([value,label])=>new Option(label,value)));
+    statusSelect.value='all'
+  }
+  options.forEach(([value,label,test],i)=>{
+    const count=value==='off'&&!model.fresh?'…':rows.filter(test).length;
+    const text=label+' · '+count;
+    if(statusSelect.options[i].text!==text)statusSelect.options[i].text=text
+  });
+  statusSelect.classList.toggle('active',statusSelect.value!=='all');
+  return options[statusSelect.selectedIndex][2]
+}
+function resetFilters(){
+  $('filter').value='';
+  statusSelect.value='all'
+}
 function draw(){
   const container=$('rows');container.replaceChildren();
   if(model?.state!=='ready')return;
@@ -136,7 +197,7 @@ function draw(){
   $('scope').textContent=title;
   $('stats').textContent=(status?'在线 '+rows.filter(d=>d.online).length+' / ':'共 ')+rows.length+' 台\n'+model.rights.map(k=>words[k]||'查询').join('、');
   $('batchTitle').textContent=title+' · 批量操作';
-  $('batch').querySelector('small').textContent=(group==='teachers'||(!model.groups&&model.teacherRouters))?'覆盖直连及所有路由器分区，搜索不会缩小范围。':'搜索不会缩小批量操作范围。';
+  $('batch').querySelector('small').textContent=(group==='teachers'||(!model.groups&&model.teacherRouters))?'覆盖直连及所有路由器分区，搜索和筛选不改变范围。':'搜索和筛选不会缩小批量操作范围。';
   actions($('groupActions'),group);
   if(model.superadmin){
    window.groupShot($('batch'),rows,{group},api,refresh,show,locked);
@@ -144,30 +205,37 @@ function draw(){
   }
   $('batch').hidden=!model.grouped||(!model.superadmin&&(!rows.length||$('groupActions').hidden));
   const query=$('filter').value.trim().toLowerCase();
+  const matchesStatus=statusPredicate(rows,status);
+  const filtered=status&&statusSelect.value!=='all';
+  const filtering=!!query||filtered;
+  let shown=0;
   const byRouter=model.teacherRouters&&(group==='teachers'||!model.groups);
   const sections=byRouter?['',...model.teacherRouters]:[null];
   $('filter').placeholder=byRouter?'搜索电脑、路由器名称或编号':'搜索电脑名称';
+  $('filter').setAttribute('aria-label',$('filter').placeholder);
   for(const number of sections){
    const alias=model.routerNames?.[number]||'';
    const label=number?('路由器 · '+number+' '+alias).toLowerCase():'直连电脑';
-   const visible=rows.filter(d=>(!byRouter||(d.routerNumber||'')===number)&&
+   const visible=rows.filter(d=>matchesStatus(d)&&(!byRouter||(d.routerNumber||'')===number)&&
      (d.name.toLowerCase().includes(query)||(byRouter&&label.includes(query))));
    if(byRouter){
-    if(query&&!visible.length&&!(number&&label.includes(query)))continue;
+    if(!visible.length&&(filtered||(query&&!(number&&label.includes(query)))))continue;
     const heading=node('h2','','networkTitle');
     window.routerHeading(heading,number,alias,model.superadmin?body=>api('renameRouter',body):null,refresh,show);
-    heading.append(node('small',(query?'匹配 ':'共 ')+visible.length+' 台'+(status?' · 在线 '+visible.filter(d=>d.online).length+' 台':'')));
+    heading.append(node('small',(filtering?'匹配 ':'共 ')+visible.length+' 台'+(status?' · 在线 '+visible.filter(d=>d.online).length+' 台':'')));
     if(model.superadmin)window.groupShot(heading,rows.filter(d=>(d.routerNumber||'')===number),
       {group:'teachers',network:number},api,refresh,show,locked);
     container.append(heading);
     if(!visible.length)container.append(node('p',number?'暂无电脑。客户端接入后自动显示在这里。':'暂无直连电脑。','networkEmpty'))
    }
+   shown+=visible.length;
    for(const d of visible){
     const el=node('article',''),line=node('div','','line');line.append(node('h2',d.name));el.append(line);
     if(d.routed)el.append(node('small','路由接入 · 不支持远程开机','hint'));
     if(model.groups && group==='all')el.append(node('small',model.groups[d.group],'hint'));
     if(model.rights.includes('status')){
       line.append(node('span',d.busy?'处理中':d.managed?'客户端在线':d.online?'网络在线':model.fresh?'未在线':'检测中','tag '+(d.busy?'busy':d.online?'on':'')));
+      if(model.superadmin)el.append(node('small',clientLabel(d),updateIssue(d)?'hint updateIssue':'hint'));
       if(d.note)el.append(node('small',d.note,'hint'));
     }
     if(status)window.deviceCard(el,d,op=>api(op,{key:d.key}),refresh,show,locked);
@@ -181,7 +249,9 @@ function draw(){
     container.append(el)
    }
   }
-  if(!container.childElementCount)container.append(node('p',query?'没有匹配的电脑':'范围内暂无可用电脑'))
+  $('matchCount').textContent=filtering?'匹配 '+shown+' / '+rows.length+' 台':'';
+  $('resetFilter').hidden=!filtering;
+  if(!container.childElementCount)container.append(node('p',filtered&&statusSelect.value==='off'&&!model.fresh?'正在检测网络状态…':filtering?'没有匹配的电脑，请调整条件或重置。':'范围内暂无可用电脑','networkEmpty'))
 }
 function render(m){
   if(m.state!=='ready'||!m.superadmin){window.clearDeviceCards();if(editor.open)editor.close()}
@@ -199,11 +269,13 @@ function render(m){
       const button=node('button',id==='all'?'全部':m.groups[id]);
       button.append(node('b',id==='all'?m.rows.length:m.rows.filter(d=>d.group===id).length));
       button.setAttribute('aria-pressed',String(group===id));
-      button.onclick=()=>{if(!locked){group=id;$('filter').value='';render(model)}};
+      button.onclick=()=>{if(!locked){group=id;resetFilters();render(model)}};
       nav.append(button)
     }
-    $('filter').hidden=m.rows.length<5&&!m.teacherRouters?.length;$('clock').textContent=status&&!m.fresh?'正在更新网络状态…':'更新于 '+new Date().toLocaleTimeString()
-  }else{$('filter').value='';$('stats').textContent=''}
+    $('filter').hidden=m.rows.length<5&&!m.teacherRouters?.length;
+    if($('filter').hidden)$('filter').value='';
+    $('clock').textContent=status&&!m.fresh?'正在更新网络状态…':'更新于 '+new Date().toLocaleTimeString()
+  }else{resetFilters();statusSelect.replaceChildren();$('matchCount').textContent='';$('stats').textContent=''}
   draw()
 }
 function failure(e){show(e instanceof TypeError||e.name==='AbortError'?'网络异常，操作结果未知，请刷新核对。':e.message)}
@@ -247,6 +319,8 @@ $('ok').onclick=async()=>{
   });refresh()
 };
 $('refresh').onclick=()=>{notice=0;refresh();window.reloadSoftware();window.refreshTraffic()};$('filter').oninput=draw;
+statusSelect.onchange=draw;
+$('resetFilter').onclick=()=>{resetFilters();draw()};
 document.onvisibilitychange=()=>{if(!document.hidden)refresh()};
 window.addEventListener('pageshow',e=>{if(e.persisted){closeBox();refresh()}});
 refresh();setInterval(()=>{if(!document.hidden&&model?.state!=='new')refresh()},6000);

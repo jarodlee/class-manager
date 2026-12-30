@@ -103,6 +103,15 @@ with tempfile.TemporaryDirectory() as temp:
     assert '改名与分组' in web.text
     assert edit(superadmin=True).status_code==403
     assert grant(scope='all',rights=['status','wake','shutdown','restart'],superadmin=True)==200
+    assert all('version' not in r and 'update' not in r for r in view['rows'])
+    record=p.rollout.record(a)
+    saved=record.copy()
+    record.update(version='1.4.1',target=p.rollout.version,status='安装任务启动失败')
+    info=next(r for r in call('view').json['rows'] if r['key']==key)
+    assert (info['version'],info['update'])==('1.4.1','安装任务启动失败')
+    assert 'deviceStatus' in web.text and '更新异常' in web.text
+    record.clear()
+    record.update(saved)
     assert call('editDevice',other,**change).status_code==403
     assert edit(key=new['id']).status_code==404 and edit(key='all').status_code==404
     assert edit(name=' ').status_code==400 and edit(name='a1').status_code==409
@@ -123,6 +132,8 @@ with tempfile.TemporaryDirectory() as temp:
     assert edit(key=key,previous='一号机',name='A1',group='students',**{'from':'students'}).status_code==200
     assert grant(scope='all',rights=['status','wake','shutdown','restart'])==200
     assert edit().status_code==403
+    assert all('version' not in r and 'update' not in r for r in call('view').json['rows'])
+    print('PASS: mobile client status limited to authorized administrators, including downgrade')
     print('PASS: mobile admin device editing, LAN sync, conflict checks, audit, revocation')
     assert call('prepare',key='ungrouped',action='shutdown').json['names']==[new['name']]
     assert call('prepare',key='teachers',action='restart').json['names']==[teacher['name']]

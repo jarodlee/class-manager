@@ -1,0 +1,61 @@
+"""Optional browser regression. Requires Flask, Playwright and Chrome. All requests are mocked."""
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+from flask import Flask,render_template_string
+
+P=Path(__file__).resolve().parents[1]
+brand=dict(title='示例学校数智终端管理平台',owner='示例学校',email='',logo='')
+with Flask(__name__).test_request_context('/'):
+ t=(P/'mobile.html').read_text()
+ for title in ('software','device-card','traffic'):
+  t=t.replace('<!--'+title+'-->',(P/(title.replace('-','_')+'.html')).read_text())
+ html=render_template_string(t,nonce='test',brand=brand,copyright_year=lambda:2026,lifetime_days=366,handheld=True)
+def device(name,**kw):
+ d=dict(name=name,key=name,group='students',managed=True,online=True,busy=False,note='',version='1.5.2',update='已是最新',rates=[1000,5000],shot=dict(enabled=True,status='电脑端可取消'))
+ d.update(kw)
+ return d
+rows=[device('A1'),device('B1',managed=False,online=False,version='',update='未上报版本'),device('C3',version='1.5.0',update='安装任务启动失败'),device('A2',managed=False,version='1.5.0',update='可更新'),device('A3',busy=True,version='1.4.1',update='安装中'),device('A4',online=False,managed=False,version='1.4.1',update='等待接入'),device('教师甲',group='teachers',routed=True,routerNumber='91',version='1.5.0',update='超时，未确认更新'),device('教师乙',group='teachers',routed=True,routerNumber='91'),device('新电脑',group='ungrouped')]
+m=dict(state='ready',superadmin=True,rights=['status','wake','restart','shutdown'],scope='全部电脑',name='示例管理员',teacherRouters=['91','92'],routerNames={'91':'美术室'},groups=dict(students='学生电脑',teachers='教师电脑',ungrouped='未分组'),rows=rows,grouped=True,fresh=True)
+def mock(rt):
+ if rt.request.url.endswith('/control'):
+  assert rt.request.post_data_json['op']=='view'
+  return rt.fulfill(json=m)
+ if rt.request.resource_type=='document':return rt.fulfill(content_type='text/html',body=html)
+ return rt.abort()
+with sync_playwright() as pw:
+ b=pw.chromium.launch(headless=True,channel='chrome')
+ p=b.new_page(viewport=dict(width=393,height=940),is_mobile=True,has_touch=True)
+ errors=[]
+ p.on('pageerror',lambda e: errors.append(e))
+ p.route('**/*',mock);p.set_default_timeout(3000)
+ p.goto('https://classroom.example.invalid/');p.wait_for_selector('#rows article')
+ def check(status,expected):
+  p.select_option('#deviceStatus',status)
+  names=p.locator('article h2').all_text_contents()
+  assert names==expected,(status,names,expected)
+ def refresh():p.evaluate('refresh()')
+ p.locator('#groups button').nth(1).click()
+ for status,expected in [('live',['A1','C3','A2','A3']),('ready',['A1','C3','A3']),('off',['B1','A4']),('network',['A2']),('busy',['A3']),('missing',['B1']),('current',['A1']),('updating',['A3']),('waiting',['A4']),('upgrade',['C3','A2','A4']),('issue',['C3'])]:
+  check(status,expected)
+ assert '6 台' in p.locator('#batch .groupShot').text_content()
+
+ for w in (320,360,375,393,430):
+  p.set_viewport_size(dict(width=w,height=900))
+  assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),w
+ p.fill('#filter','A1');assert not p.locator('article').count()
+ p.click('#resetFilter');assert p.locator('article').count()==6
+ p.locator('#groups button').nth(2).click()
+ p.fill('#filter','美术');check('issue',['教师甲'])
+ assert p.locator('.networkTitle').count()==1 and '2 台' in p.locator('.networkTitle .groupShot').text_content()
+ refresh();assert p.input_value('#deviceStatus')=='issue' and p.input_value('#filter')=='美术'
+ rows[6].update(version='1.5.2',update='已是最新')
+ refresh();assert not p.locator('article').count()
+ p.locator('#groups button').nth(3).click()
+ assert p.input_value('#deviceStatus')=='all' and p.locator('article').count()==1
+ m.update(superadmin=False,groups=None,teacherRouters=None,rows=rows[:6],rights=['status'])
+ refresh();assert p.locator('#deviceStatus option').count()==6
+ check('off',['B1','A4'])
+ m.update(rights=['wake']);refresh()
+ assert p.locator('#deviceStatus').is_hidden() and p.locator('article').count()==6
+ assert not errors,errors
+ print('PASS: status options, search, reset, refresh, router grouping, complete batch scope, permission downgrade, 320-430px')

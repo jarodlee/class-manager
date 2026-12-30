@@ -218,6 +218,9 @@ class Mobile:
                     item.update(p.cards.metadata(d, admin))
                     item.update(online=p.online(d), managed=p.managed(d),
                                 busy=bool(d['job'] or p.rollout.busy(d)), note=d['note'])
+                    if admin:
+                        item.update(version=p.rollout.record(d).get('version',''),
+                                    update=p.rollout.status(d,item['managed']))
                 items.append(item)
             return jsonify(state='ready', name=row['name'], scope=b.scope_name(scope), superadmin=admin,
                            groups=self.groups if unrestricted else None,
