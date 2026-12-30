@@ -186,14 +186,19 @@ class Mobile:
                 abort(404)
             if 'previous' not in data:
                 abort(400)
-            before = (d['name'], p.membership(d))
+            before = (d['name'], p.membership(d), p.screen_mode(d))
             error = p.update_enrollment(d, data)
             if error:
                 return error
-            after = (d['name'], p.membership(d))
+            after = (d['name'], p.membership(d), p.screen_mode(d))
             if before != after:
+                def label(state):
+                    name, group, mode = state
+                    section = dict(south='智慧屏南楼',north='智慧屏北楼',unknown='智慧屏楼栋待定',
+                                   normal='普通电脑',auto='自动识别')
+                    return name+'（'+self.groups[group]+(' · '+section[mode] if group=='teachers' and mode!='auto' else '')+'）'
                 b.log(db, self.identity, row['name']+' #'+uid[:6],
-                      f'改名与分组 · {before[0]}（{self.groups[before[1]]}）→ {after[0]}（{self.groups[after[1]]}）')
+                      f'改名与分组 · {label(before)}→ {label(after)}')
             return jsonify(ok=True, name=after[0], group=after[1])
         if op in OPERATIONS:
             if not admin:
@@ -208,6 +213,9 @@ class Mobile:
             for key, d in devices.items():
                 p.refresh(d)
                 item = dict(key=key, name=d['name'])
+                if teacher_view and p.membership(d)=='teachers':
+                    item['building']=p.screen_building(d)
+                    if admin:item['screenMode']=p.screen_mode(d)
                 if d.get('routed'):
                     item['routed']=True
                     if teacher_view and p.membership(d)=='teachers':

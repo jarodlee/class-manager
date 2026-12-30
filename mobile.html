@@ -73,6 +73,7 @@ header{gap:4px}header h1{font-size:clamp(16px,4.55vw,24px);letter-spacing:0;line
 <p>仅修改平台显示名称和分组，不更改 Windows 计算机名。分组权限随之调整。</p>
 <label>电脑名称<input id="deviceName" autocomplete="off" maxlength="30" required></label>
 <label>所属分组<select id="deviceGroup"></select></label>
+<label class="teacherSection" hidden>教师分区 <select aria-label="教师分区"></select></label>
 <p id="deviceError" role="alert"></p>
 <div class="buttons"><button type="button" id="deviceCancel">取消</button><button type="submit" class="main" id="deviceSave">保存</button></div>
 </form></dialog>
@@ -111,6 +112,7 @@ function editDevice(d){
   $('deviceName').value=d.name;
   $('deviceGroup').replaceChildren(...['ungrouped','students','teachers'].map(id=>new Option(model.groups[id],id)));
   $('deviceGroup').value=d.group;
+  teacherSections.editor($('deviceGroup'),d);
   $('deviceError').textContent='';
   editor.showModal()
 }
@@ -122,7 +124,7 @@ $('deviceForm').onsubmit=async e=>{
   if(!editing||locked)return;
   const name=$('deviceName').value.trim(),target=$('deviceGroup').value;
   if(!name){$('deviceError').textContent='请填写电脑名称。';return}
-  const body={key:editing.key,previous:editing.name,from:editing.group,name,group:target};
+  const body={key:editing.key,previous:editing.name,from:editing.group,name,group:target,...teacherSections.changes(target,editing)};
   const controls=Array.from($('deviceForm').elements);
   controls.forEach(el=>el.disabled=true);
   $('deviceError').textContent='';
@@ -197,7 +199,7 @@ function draw(){
   $('scope').textContent=title;
   $('stats').textContent=(status?'在线 '+rows.filter(d=>d.online).length+' / ':'共 ')+rows.length+' 台\n'+model.rights.map(k=>words[k]||'查询').join('、');
   $('batchTitle').textContent=title+' · 批量操作';
-  $('batch').querySelector('small').textContent=(group==='teachers'||(!model.groups&&model.teacherRouters))?'覆盖直连及所有路由器分区，搜索和筛选不改变范围。':'搜索和筛选不会缩小批量操作范围。';
+  $('batch').querySelector('small').textContent=(group==='teachers'||(!model.groups&&model.teacherRouters))?'覆盖智慧屏、直连及所有路由器分区，搜索和筛选不改变范围。':'搜索和筛选不会缩小批量操作范围。';
   actions($('groupActions'),group);
   if(model.superadmin){
    window.groupShot($('batch'),rows,{group},api,refresh,show,locked);
@@ -210,26 +212,30 @@ function draw(){
   const filtering=!!query||filtered;
   let shown=0;
   const byRouter=model.teacherRouters&&(group==='teachers'||!model.groups);
-  const sections=byRouter?['',...model.teacherRouters]:[null];
-  $('filter').placeholder=byRouter?'搜索电脑、路由器名称或编号':'搜索电脑名称';
+  const sections=byRouter?teacherSections.sections(model.teacherRouters):[null];
+  $('filter').placeholder=byRouter?'搜索电脑、楼栋、路由器名称或编号':'搜索电脑名称';
   $('filter').setAttribute('aria-label',$('filter').placeholder);
   for(const number of sections){
    const alias=model.routerNames?.[number]||'';
-   const label=number?('路由器 · '+number+' '+alias).toLowerCase():'直连电脑';
-   const visible=rows.filter(d=>matchesStatus(d)&&(!byRouter||(d.routerNumber||'')===number)&&
-     (d.name.toLowerCase().includes(query)||(byRouter&&label.includes(query))));
+   const label=number==='screens'?'智慧屏 大屏':number?('路由器 · '+number+' '+alias).toLowerCase():'直连电脑';
+   const members=byRouter?teacherSections.members(rows,number):rows;
+   const visible=members.filter(d=>matchesStatus(d)&&
+     (d.name.toLowerCase().includes(query)||(byRouter&&(label.includes(query)||teacherSections.label(d).includes(query)))));
    if(byRouter){
-    if(!visible.length&&(filtered||(query&&!(number&&label.includes(query)))))continue;
+    if(!visible.length&&(filtered||(query&&!(number&&number!=='screens'&&label.includes(query)))))continue;
     const heading=node('h2','','networkTitle');
     window.routerHeading(heading,number,alias,model.superadmin?body=>api('renameRouter',body):null,refresh,show);
     heading.append(node('small',(filtering?'匹配 ':'共 ')+visible.length+' 台'+(status?' · 在线 '+visible.filter(d=>d.online).length+' 台':'')));
-    if(model.superadmin)window.groupShot(heading,rows.filter(d=>(d.routerNumber||'')===number),
+    if(model.superadmin)window.groupShot(heading,members,
       {group:'teachers',network:number},api,refresh,show,locked);
     container.append(heading);
-    if(!visible.length)container.append(node('p',number?'暂无电脑。客户端接入后自动显示在这里。':'暂无直连电脑。','networkEmpty'))
+    if(!visible.length)container.append(node('p',number==='screens'?'暂无智慧屏。':number?'暂无电脑。客户端接入后自动显示在这里。':'暂无直连电脑。','networkEmpty'))
    }
    shown+=visible.length;
+   let last;
    for(const d of visible){
+    if(number==='screens'&&d.building!==last)container.append(teacherSections.caption(d.building,visible));
+    last=d.building;
     const el=node('article',''),line=node('div','','line');line.append(node('h2',d.name));el.append(line);
     if(d.routed)el.append(node('small','路由接入 · 不支持远程开机','hint'));
     if(model.groups && group==='all')el.append(node('small',model.groups[d.group],'hint'));

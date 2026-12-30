@@ -257,6 +257,20 @@ def membership(d):
     if d['id'] in profiles:return profiles[d['id']]['group']
     return 'teachers' if d['name']=='教师机' or d['name'].startswith('口语测试电脑') else 'students'
 
+def screen_mode(d):
+    profile=newcomers.get(d['id'], profiles.get(d['id'], {}))
+    return profile.get('screenMode','auto')
+
+def screen_building(d):
+    if membership(d)!='teachers':return ''
+    mode=screen_mode(d)
+    if mode!='auto':return '' if mode=='normal' else mode
+    name=d['name']
+    if not re.search('智慧屏|大屏',name):return ''
+    if re.search(r'南(?:楼|[0-9一二三四五六七八九十]+楼)',name):return 'south'
+    if re.search(r'北(?:楼|[0-9一二三四五六七八九十]+楼)',name):return 'north'
+    return 'unknown'
+
 def teacher_networks():
     # Use persisted gateway addresses even while the clients are offline.
     addresses=set(routers)
@@ -290,9 +304,15 @@ def update_enrollment(d,data):
         return jsonify(error='名称或分组已变化，请关闭后重新打开。'),409
     if any(row['name'].casefold()==name.casefold() and row is not d for row in devices.values()):
         return jsonify(error='已有同名电脑，请换一个名称。'),409
+    current=screen_mode(d)
+    if data.get('previousScreenMode',current)!=current:
+        return jsonify(error='教师分区已变化，请关闭后重新打开。'),409
+    mode=data.get('screenMode',current if data['group']=='teachers' else 'auto')
+    if mode not in ('auto','normal','south','north','unknown') or (mode!='auto' and data['group']!='teachers'):
+        abort(400)
     if key in newcomers:
         prior=newcomers[key]
-        newcomers[key]=dict(prior,group=data['group'],name=name)
+        newcomers[key]=dict(prior,group=data['group'],name=name,screenMode=mode)
         if prior.get('routed') and prior['group']!=data['group']:
             newcomers[key]['manual_group']=True
         try:save_enrollment()
@@ -300,7 +320,7 @@ def update_enrollment(d,data):
             newcomers[key]=prior
             raise
     else:
-        profile=dict(group=data['group'],name=name)
+        profile=dict(group=data['group'],name=name,screenMode=mode)
         tmp=profiles_file.with_suffix('.new')
         tmp.write_text(json.dumps({**profiles,key:profile},ensure_ascii=False))
         tmp.replace(profiles_file)
@@ -347,6 +367,8 @@ def state():
         for d in group_devices(group).values():
             refresh(d)
             rows.append(dict(routed=d.get('routed',False),enrolled=d['id'] in newcomers,last_ip=newcomers.get(d['id'],{}).get('ip',''),id=d['id'],name=d['name'],macs=d['macs'],ip=d['ip'] if online(d) else '',disabled=d['disabled'],online=online(d),managed=managed(d),note=d['note'],busy=bool(d['job']) or rollout.busy(d),version=rollout.record(d).get('version',''),update=rollout.status(d,managed(d)),wall=walls.report(d)))
+            if group=='teachers':
+                rows[-1].update(screenMode=screen_mode(d),building=screen_building(d))
             rows[-1].update(cards.metadata(d,request.local_mac))
         return jsonify(rows=rows,teacherRouters=teacher_networks() if group=='teachers' else [],
                        routerNames=wechat.router_names() if group=='teachers' else {},

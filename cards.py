@@ -170,11 +170,11 @@ class Cards:
             abort(400)
         title = '所有电脑' if group == 'all' else p.labels[group]
         if network is not None:
-            allowed = [''] + [ip.rsplit('.', 1)[1] for ip in p.teacher_networks()]
+            allowed = ['', 'screens'] + [ip.rsplit('.', 1)[1] for ip in p.teacher_networks()]
             if group != 'teachers' or network not in allowed:
                 abort(400)
             alias = p.wechat.router_names(db).get(network)
-            title += ' · ' + ('路由器 ' + network if network else '直连电脑')
+            title += ' · ' + ('智慧屏' if network == 'screens' else '路由器 ' + network if network else '直连电脑')
             if alias:
                 title += ' · ' + alias
         eligible = []
@@ -184,7 +184,8 @@ class Cards:
                 continue
             if network is not None:
                 router = p.newcomers[d['id']]['ip'].rsplit('.', 1)[1] if d.get('routed') else ''
-                if router != network:
+                section = 'screens' if p.screen_building(d) else router
+                if section != network:
                     continue
             total += 1
             p.refresh(d)

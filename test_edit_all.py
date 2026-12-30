@@ -29,4 +29,16 @@ with tempfile.TemporaryDirectory() as tmp:
     assert edit(k,'ungrouped',g,name,d['name'])==200
  importlib.reload(p)
  assert all(p.membership(p.devices[k])==g and p.devices[k]['name']==n for k,(n,g,_,_) in orig.items())
+ reset()
+ k=next(iter(orig))
+ for name,mode,expected in [('北2楼大屏10','auto','north'),('南楼智慧屏','auto','south'),
+                            ('大屏','auto','unknown'),('北楼电脑','auto',''),
+                            ('北楼大屏','normal',''),('展厅','south','south')]:
+    d=p.devices[k]
+    body=dict(id=k,group='teachers',name=name,previous=d['name'],screenMode=mode,**{'from':p.membership(d)})
+    assert c.post('/enrollment',json=body,**opts).status_code==200
+    assert p.screen_building(d)==expected
+ importlib.reload(p)
+ assert p.screen_building(p.devices[k])=='south'
+ print('PASS: smart display detection, override and saved teacher section')
  print('PASS',len(orig),'original plus one new; rename, move, restart, duplicate, stale, restore and MAC/IP retention')

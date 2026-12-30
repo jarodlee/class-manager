@@ -127,7 +127,19 @@ with tempfile.TemporaryDirectory() as temp:
     assert not any(d['key']==newrow['key'] and d['group']=='ungrouped' for d in call('view').json['rows'])
     with b.connect() as db:
         assert '教研室（教师电脑）' in db.execute('SELECT detail FROM audit ORDER BY rowid DESC LIMIT 1').fetchone()[0]
+    def assign(mode,old):
+        return edit(previous='教研室',screenMode=mode,previousScreenMode=old,**{'from':'teachers'})
+    assert assign('bad','auto').status_code==400
+    assert assign('north','auto').status_code==200
+    assert assign('south','auto').status_code==409
+    assert json.loads(p.enrollment.read_text())[new['id']]['screenMode']=='north'
+    for view in (call('view'),admin.get('/state?group=teachers',**opts)):
+        screen=next(d for d in view.json['rows'] if d['name']=='教研室')
+        assert screen['screenMode']==screen['building']=='north'
+    assert call('shotPlan',group='teachers',network='screens').json['total']==1
+    assert call('shotPlan',group='students',network='screens').status_code==400
     assert edit(previous='教研室',name=newrow['name'],group='ungrouped',**{'from':'teachers'}).status_code==200
+    assert p.screen_mode(new)=='auto' and not p.screen_building(new)
     assert edit(key=key,previous='A1',name='一号机',group='students',**{'from':'students'}).status_code==200
     assert edit(key=key,previous='一号机',name='A1',group='students',**{'from':'students'}).status_code==200
     assert grant(scope='all',rights=['status','wake','shutdown','restart'])==200

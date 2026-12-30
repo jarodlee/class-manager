@@ -26,6 +26,12 @@
 #groupSnap .choices{display:flex;gap:10px;margin-top:16px}
 #groupSnap button{flex:1;padding:8px 4px;font-size:15px}
 #groupSnap .submit{background:#155dbf;color:white;border-color:#155dbf}
+.buildingTitle{grid-column:1/-1;display:flex;align-items:center;gap:10px;margin:12px 0 8px;font-size:15px;color:#245587}
+.buildingTitle[hidden],.teacherSection[hidden]{display:none}
+.buildingTitle::after{content:"";height:1px;flex:1;background:#cedbe8}
+.buildingTitle small{font-weight:500;color:#536c86}
+.teacherSection{display:block;margin:12px 0}
+.teacherSection select{max-width:100%}
 .routerLabel{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%}
 .routerLabel>span{overflow-wrap:anywhere}
 .routerLabel .gateway{display:block;font-size:12px;font-weight:500;color:#536c86}
@@ -86,7 +92,36 @@
    if(value!==undefined)node.textContent=value;
    return node
  }
+ const buildings={south:'南楼',north:'北楼',unknown:'楼栋待定'};
+ const numeric=new Intl.Collator('zh-CN',{numeric:true});
+ const floor=name=>Number(name.match(/([0-9]+)(?:层|楼)/)?.[1]||Infinity);
+ window.teacherSections={
+   label:d=>d.building?'智慧屏 大屏 '+buildings[d.building]:'',
+   sections:routers=>['screens','',...routers],
+   members:(rows,address)=> address==='screens'
+     ? rows.filter(d=>d.building).sort((a,b)=>Object.keys(buildings).indexOf(a.building)-Object.keys(buildings).indexOf(b.building)
+        ||floor(a.name)-floor(b.name)||numeric.compare(a.name,b.name))
+     :rows.filter(d=>!d.building&&(d.routed?(d.routerNumber??d.last_ip):'')===address),
+   caption:(building,rows)=>{
+     const heading=make('h3','buildingTitle',buildings[building]);
+     heading.dataset.building=building;
+     heading.append(make('small','',rows.filter(d=>d.building===building).length+' 台'));
+     return heading
+   },
+   editor:(group,d)=>{
+     const label=document.querySelector('.teacherSection'),select=label.querySelector('select');
+     const options={auto:'按名称自动识别',normal:'普通电脑（直连或路由器）',
+       south:'智慧屏 · 南楼',north:'智慧屏 · 北楼',unknown:'智慧屏 · 楼栋待定'};
+     select.replaceChildren(...Object.entries(options).map(([id,name])=>new Option(name,id)));
+     select.value=d.screenMode||'auto';
+     group.onchange=()=>{label.hidden=group.value!=='teachers'};
+     group.onchange()
+   },
+   changes:(group,d)=>({screenMode:group==='teachers'?document.querySelector('.teacherSection select').value:'auto',
+                       previousScreenMode:d.screenMode||'auto'})
+ };
  window.routerHeading=(head,address,alias,save,refresh,notify)=>{
+   if(address==='screens'){head.textContent='智慧屏';return}
    if(!address){head.textContent='直连电脑';return}
    const title=make('span','routerLabel'),label=make('span','',alias||'路由器 · '+address);
    if(alias)label.append(make('span','gateway','路由器 · '+address));

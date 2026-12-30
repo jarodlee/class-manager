@@ -77,6 +77,15 @@ with tempfile.TemporaryDirectory() as tmp:
     def rename(name,previous='',number='202'):
         return c.post('/software/api',json=dict(command='renameRouter',number=number,
                       previous=previous,name=name),**opts)
+    # A screen behind a router belongs to exactly one visible section.
+    p.newcomers[b['id']]['screenMode']='north'
+    screen=group_shot('shotPlan','screens').json
+    assert screen['names']==[b['name']] and screen['total']==1 and '智慧屏' in screen['title']
+    assert group_shot('shotPlan','202').json['total']==1
+    screen=group_shot('shotPlan','screens').json
+    del p.newcomers[b['id']]['screenMode']
+    assert group_shot('shotGroup','screens',ticket=screen['ticket']).status_code==409
+    assert group_shot('shotPlan','screens').json['total']==0
     original=dict(p.routers)
     plan=group_shot('shotPlan','202').json
     for bad in (None, [], 'x'*31, 'a\nb'):

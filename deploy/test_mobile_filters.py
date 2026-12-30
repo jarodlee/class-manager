@@ -52,6 +52,29 @@ with sync_playwright() as pw:
  refresh();assert not p.locator('article').count()
  p.locator('#groups button').nth(3).click()
  assert p.input_value('#deviceStatus')=='all' and p.locator('article').count()==1
+ rows.extend([device(name,group='teachers',screenMode=mode,building=building,**extra)
+              for name,building,mode,extra in [
+                ('北2楼大屏10','north','auto',{}),('南3楼大屏1','south','auto',{}),
+                ('北2楼大屏2','north','auto',dict(routed=True,routerNumber='91')),
+                ('展厅','south','south',{}),('智慧屏','unknown','auto',{})]])
+ refresh()
+ p.locator('#groups button').nth(2).click()
+ check('all',['南3楼大屏1','展厅','北2楼大屏2','北2楼大屏10','智慧屏','教师甲','教师乙'])
+ assert p.locator('.buildingTitle').all_text_contents()==['南楼2 台','北楼2 台','楼栋待定1 台']
+ assert '5 台' in p.locator('.networkTitle .groupShot').first.text_content()
+ p.fill('#filter','南楼')
+ assert p.locator('article h2').all_text_contents()==['南3楼大屏1','展厅']
+ assert p.locator('.buildingTitle').count()==1
+ p.locator('.editDevice').last.click()
+ assert p.locator('.teacherSection select').input_value()=='south'
+ p.select_option('#deviceGroup','students')
+ assert p.locator('.teacherSection').is_hidden()
+ p.click('#deviceCancel')
+ p.click('#resetFilter')
+ for w in (320,393,430):
+  p.set_viewport_size(dict(width=w,height=900))
+  assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),w
+ print('PASS: smart displays, building order, router exclusion, manual assignment and search')
  m.update(superadmin=False,groups=None,teacherRouters=None,rows=rows[:6],rights=['status'])
  refresh();assert p.locator('#deviceStatus option').count()==6
  check('off',['B1','A4'])
