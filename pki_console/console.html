@@ -1,0 +1,950 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>高花亭小学数字证书管理平台</title>
+    <link rel="icon" href="/logo.png" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      :root {
+        --ink: #142f42;
+        --gray: #5e7180;
+        --line: #dce6ea;
+        --green: #006e63;
+        --pale: #e5f6ef;
+        --blue: #0c3047;
+      }
+      body {
+        margin: 0;
+        background: #f3f7f8;
+        color: var(--ink);
+        font:
+          15px/1.65 system-ui,
+          "PingFang SC",
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      header {
+        background: var(--blue);
+        color: white;
+      }
+      .wrap {
+        width: min(1140px, 92%);
+        margin: auto;
+      }
+      .row,
+      .brand,
+      nav,
+      .tools {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .row {
+        justify-content: space-between;
+      }
+      .brand {
+        padding: 21px 0;
+        gap: 14px;
+      }
+      .brand img {
+        background: white;
+        width: 50px;
+        height: 50px;
+        border-radius: 50%;
+        padding: 2px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 21px;
+        letter-spacing: 0.03em;
+      }
+      h2 {
+        font-size: 23px;
+        letter-spacing: 0.02em;
+      }
+      h3 {
+        font-size: 17px;
+      }
+      small,
+      .sub,
+      footer {
+        color: var(--gray);
+        font-size: 13px;
+      }
+      header small {
+        color: #add6db;
+        letter-spacing: 0.12em;
+      }
+      button,
+      input,
+      textarea,
+      select {
+        font: inherit;
+        border-radius: 8px;
+        padding: 8px 15px;
+        border: 1px solid var(--line);
+        background: white;
+        color: var(--ink);
+        max-width: 100%;
+      }
+      button {
+        cursor: pointer;
+        font-weight: 550;
+      }
+      button:hover {
+        border-color: #49a89a;
+        color: var(--green);
+      }
+      button:disabled {
+        opacity: 0.46;
+        cursor: default;
+      }
+      button.primary {
+        color: white;
+        background: var(--green);
+        border-color: transparent;
+      }
+      button.primary:hover {
+        background: #055750;
+      }
+      header button {
+        color: #def0f3;
+        background: none;
+        border-color: #527181;
+      }
+      header button:hover {
+        color: white;
+      }
+      nav {
+        gap: 23px;
+        overflow-x: auto;
+        flex-wrap: nowrap;
+      }
+      nav button {
+        flex: none;
+        border: 0;
+        border-radius: 0;
+        border-bottom: 3px solid transparent;
+        padding: 11px 2px;
+        font-size: 15px;
+      }
+      nav button[aria-current="true"] {
+        border-color: #52ddbd;
+        color: white;
+      }
+      main {
+        padding: 28px 0;
+      }
+      .panel,
+      .stat {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 15px;
+        box-shadow: 0 3px 7px #13344604;
+        padding: 21px 23px;
+        margin: 17px 0;
+      }
+      .stats {
+        display: grid;
+        gap: 16px;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        margin-top: 21px;
+      }
+      .stat {
+        margin: 0;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+      }
+      .stat b {
+        font-size: 30px;
+        line-height: 1.5;
+        display: block;
+      }
+      .stat b small {
+        font-size: 17px;
+        font-weight: 500;
+      }
+      .ring {
+        width: 72px;
+        height: 72px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: conic-gradient(var(--green) var(--p), #e9eff1 0);
+        flex: none;
+      }
+      .ring span {
+        background: white;
+        border-radius: 50%;
+        width: 58px;
+        line-height: 58px;
+        text-align: center;
+        color: var(--green);
+        font-weight: 600;
+      }
+      .badge {
+        display: inline-block;
+        padding: 3px 10px;
+        background: #edf1f6;
+        color: #50627b;
+        font-size: 13px;
+        border-radius: 7px;
+        white-space: nowrap;
+      }
+      .good {
+        background: var(--pale);
+        color: var(--green);
+      }
+      .bad {
+        background: #fff0e2;
+        color: #99440c;
+      }
+      .warn {
+        margin-top: 16px;
+        padding: 12px 16px;
+        border-radius: 9px;
+        overflow-wrap: anywhere;
+      }
+      .table {
+        overflow: auto;
+      }
+      table {
+        border-spacing: 0;
+        width: 100%;
+        text-align: left;
+        margin-top: 10px;
+      }
+      th,
+      td {
+        padding: 14px 12px;
+        border-bottom: 1px solid #e8eef1;
+        vertical-align: middle;
+      }
+      th {
+        font-weight: 500;
+        color: var(--gray);
+        font-size: 13px;
+        background: #f6f9fa;
+      }
+      tr:last-child td {
+        border: 0;
+      }
+      td button,
+      details button {
+        font-size: 14px;
+        padding: 6px 11px;
+      }
+      td {
+        overflow-wrap: anywhere;
+      }
+      summary {
+        cursor: pointer;
+        padding: 14px 0;
+        overflow-wrap: anywhere;
+      }
+      details {
+        border-top: 1px solid var(--line);
+        margin-top: 10px;
+      }
+      code {
+        font-size: 13px;
+        word-break: break-all;
+        white-space: normal;
+      }
+      .details {
+        background: #f6f9fa;
+        padding: 17px;
+        border-radius: 10px;
+      }
+      .details p {
+        margin-bottom: 8px;
+      }
+      button.danger {
+        color: #aa3c30;
+      }
+      label {
+        display: block;
+        font-weight: 550;
+        margin: 18px 0 5px;
+      }
+      form input,
+      textarea {
+        width: 100%;
+        display: block;
+      }
+      textarea {
+        font: 13px/1.6 monospace;
+      }
+      form button {
+        margin-top: 19px;
+      }
+      #login {
+        max-width: 460px;
+        margin: 8vh auto 0;
+        padding: 32px;
+      }
+      #login input {
+        font-size: 20px;
+        letter-spacing: 0.15em;
+      }
+      #login button {
+        width: 100%;
+      }
+      #login p,
+      .panel > p {
+        margin-top: 8px;
+      }
+      #notice {
+        position: fixed;
+        bottom: 24px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 13px 21px;
+        border-radius: 10px;
+        background: var(--blue);
+        color: white;
+        width: max-content;
+        max-width: 92%;
+        z-index: 3;
+        box-shadow: 0 4px 12px #0002;
+      }
+      footer {
+        text-align: center;
+        margin: 5px 0 25px;
+      }
+      @media (max-width: 850px) {
+        .stats {
+          grid-template-columns: 1fr;
+        }
+        .stat {
+          padding: 13px 18px;
+        }
+        .stat b {
+          display: inline;
+          margin-right: 12px;
+        }
+        .stat p {
+          font-size: 14px;
+        }
+        .ring {
+          width: 62px;
+          height: 62px;
+        }
+        .ring span {
+          width: 50px;
+          line-height: 50px;
+        }
+        .brand {
+          padding: 14px 0;
+        }
+        h1 {
+          font-size: 17px;
+        }
+        .brand img {
+          width: 38px;
+          height: 38px;
+        }
+        .brand {
+          gap: 8px;
+        }
+        #user {
+          padding-bottom: 8px;
+        }
+        nav {
+          gap: 16px;
+        }
+        nav button {
+          font-size: 14px;
+        }
+        .panel {
+          padding: 16px;
+        }
+        .tools {
+          gap: 8px;
+        }
+        main {
+          padding: 20px 0;
+        }
+        h2 {
+          font-size: 20px;
+        }
+      }
+      @media (max-width: 670px) {
+        table,
+        tbody,
+        tr,
+        td {
+          display: block;
+        }
+        thead {
+          display: none;
+        }
+        td {
+          padding: 5px 0;
+          border: none;
+          text-align: right;
+          min-height: 34px;
+        }
+        tr {
+          border-top: 1px solid var(--line);
+          padding: 12px 0;
+        }
+        td:before {
+          content: attr(data-label);
+          float: left;
+          font-size: 13px;
+          color: var(--gray);
+          margin-right: 8px;
+        }
+        td:after {
+          content: "";
+          display: block;
+          clear: both;
+        }
+        #login {
+          padding: 21px;
+        }
+        .stat b {
+          font-size: 26px;
+        }
+        header small {
+          font-size: 11px;
+        }
+        .wrap {
+          width: 93%;
+        }
+        .row {
+          gap: 7px;
+        }
+        nav {
+          gap: 14px;
+        }
+        #user {
+          width: 100%;
+          justify-content: space-between;
+        }
+        #user button {
+          font-size: 13px;
+          padding: 4px 10px;
+        }
+        h1 {
+          font-size: clamp(14px, 4.6vw, 17px);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <div class="row">
+          <div class="brand">
+            <img src="/logo.png" alt="校徽" />
+            <div>
+              <h1>高花亭小学数字证书管理平台</h1>
+              <small>校园内网 · 证书管理中心</small>
+            </div>
+          </div>
+          <div id="user" class="tools" hidden>
+            <small>超级管理员</small><button id="logout">安全退出</button>
+          </div>
+        </div>
+        <nav id="nav" hidden aria-label="主导航"></nav>
+      </div>
+    </header>
+    <main class="wrap">
+      <form class="panel" id="login" hidden>
+        <h2>管理员登录</h2>
+        <p>在 Mac mini 桌面双击「学校证书管理」即可自动登录。</p>
+        <p class="sub">
+          其他校内设备请在 Mac mini 上双击「证书平台临时口令」，输入生成的 12 位数字。口令 3
+          分钟内有效，仅可使用一次。
+        </p>
+        <label for="pin">一次性口令</label>
+        <input
+          id="pin"
+          inputmode="numeric"
+          maxlength="12"
+          pattern="[0-9]{12}"
+          autocomplete="one-time-code"
+          required
+        />
+        <button class="primary">进入管理平台</button>
+      </form>
+      <section id="view" aria-live="polite"></section>
+      <div id="notice" role="status" hidden></div>
+    </main>
+    <footer>© 高花亭小学 · 仅限校内授权管理人员使用</footer>
+    <script nonce="__NONCE__">
+      "use strict";
+      const fragment = location.hash.slice(1);
+      if (location.hash) history.replaceState(null, "", "/");
+      const $ = (id) => document.getElementById(id);
+      const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+      const time = (s, full = false) =>
+        s
+          ? new Date(s * 1000).toLocaleString("sv-SE", { timeZone: "Asia/Shanghai" }).slice(0, full ? 19 : 10)
+          : "暂无记录";
+      const badge = (s, c = "") => '<span class="badge ' + c + '">' + esc(s) + "</span>";
+      const button = (txt, act, arg = "", cl = "") =>
+        '<button type="button" class="' +
+        cl +
+        '" data-act="' +
+        act +
+        '" data-arg="' +
+        esc(arg) +
+        '">' +
+        txt +
+        "</button>";
+      const pages = ["运行概览", "证书库", "签发申请", "终端信任", "操作记录"];
+      let token = sessionStorage.getItem("auth"),
+        d,
+        page = 0,
+        timer,
+        expiry;
+      function notice(s) {
+        $("notice").textContent = s;
+        $("notice").hidden = false;
+        clearTimeout(timer);
+        timer = setTimeout(() => ($("notice").hidden = true), 6500);
+      }
+      function reset() {
+        token = null;
+        d = null;
+        page = 0;
+        sessionStorage.clear();
+        clearTimeout(expiry);
+        $("view").replaceChildren();
+        $("login").hidden = false;
+        $("nav").hidden = $("user").hidden = true;
+      }
+      async function api(path, data, blob = false) {
+        const h = {};
+        if (token) h.Authorization = "Bearer " + token;
+        if (data) h["Content-Type"] = "application/json";
+        const r = await fetch(path, {
+          headers: h,
+          method: data ? "POST" : "GET",
+          body: data ? JSON.stringify(data) : undefined,
+          credentials: "omit",
+        });
+        if (!r.ok) {
+          if (r.status === 401) reset();
+          const info = await r.json().catch(() => ({}));
+          throw Error(
+            info.error ||
+              {
+                400: "请检查地址、确认文字和证书请求格式。",
+                401: "口令无效或已过期，请在 Mac mini 上重新登录。",
+                403: "当前来源或操作未获授权。",
+                409: "申请重复或证书状态已变化，请刷新后检查。",
+                429: "尝试次数过多，请 5 分钟后重试。",
+                503: "证书服务暂不可用，请检查签发工具和吊销列表。",
+              }[r.status] ||
+              "请求失败，请稍后重试。",
+          );
+        }
+        return blob ? r.blob() : r.json();
+      }
+      function table(head, rows) {
+        return rows.length
+          ? '<div class="table"><table><thead><tr>' +
+              head.map((a) => "<th>" + a + "</th>").join("") +
+              "</tr></thead><tbody>" +
+              rows
+                .map(
+                  (row) =>
+                    "<tr>" +
+                    row.map((a, i) => '<td data-label="' + head[i] + '">' + a + "</td>").join("") +
+                    "</tr>",
+                )
+                .join("") +
+              "</tbody></table></div>"
+          : '<p class="sub">暂无记录</p>';
+      }
+      function stat(title, n, total, note) {
+        const pct = total ? Math.round((n / total) * 100) : 0;
+        return (
+          '<div class="stat"><div><p>' +
+          title +
+          "</p><b>" +
+          n +
+          "<small> / " +
+          total +
+          "</small></b><small>" +
+          note +
+          '</small></div><div class="ring" style="--p:' +
+          pct +
+          '%"><span>' +
+          (total ? pct + "%" : "—") +
+          "</span></div></div>"
+        );
+      }
+      function fresh() {
+        return d.feed.ts > 0 && d.now - d.feed.ts < 180;
+      }
+      function days(end) {
+        return Math.floor((end - d.now) / 86400);
+      }
+      function overview() {
+        let ok = 0;
+        const alerts = [],
+          clients = d.feed.clients;
+        if (!fresh()) alerts.push("监测数据尚未收到或已超过 3 分钟，网站和终端状态待复核。");
+        const rows = Object.entries(d.servers).map(([ip, s]) => {
+          const cert = d.certs.find((c) => c.key === d.feed.tls[ip]);
+          const good = cert && !cert.pending && !cert.revoked && cert.end > d.now && fresh();
+          if (good) ok++;
+          else if (fresh()) alerts.push(ip + " 的 HTTPS 证书未通过检查，请核对服务与证书链。");
+          if (cert && days(cert.end) <= 45) alerts.push(ip + " 已进入续签期，请关注下次续签结果。");
+          return [
+            "<strong>" + esc(s.name) + "</strong><br><small>" + esc(ip) + ":" + esc(s.port) + "</small>",
+            good ? badge("验证通过", "good") : badge("待核查", "bad"),
+            cert ? time(cert.end) : "—",
+            cert ? days(cert.end) + " 天" : "—",
+            cert ? button("查看证书", "cert", cert.key) : "—",
+          ];
+        });
+        const trusted = clients.filter((c) => c.trust === "installed").length;
+        const missing = clients.filter((c) => c.trust === "missing").length;
+        const other = clients.length - trusted - missing;
+        if (other) alerts.push(other + " 台终端的信任状态尚未确认。");
+        if (missing) alerts.push(missing + " 台终端报告尚未信任学校 CA。");
+        const valid = d.crls.filter((x) => x > d.now).length;
+        if (d.certs.some((c) => c.pending))
+          alerts.push("吊销登记尚未发布，请检查 Mac mini 上的吊销列表更新任务。");
+        if (d.crls.some((x) => days(x) < 7)) alerts.push("吊销列表即将过期或已过期，请检查发布任务。");
+        const authorities = d.certs.filter((c) => c.kind !== "leaf");
+        for (const c of authorities)
+          if (days(c.end) < 365) alerts.push(c.name + " 将在一年内到期，请安排更新。");
+        return (
+          '<div class="row"><div><h2>运行概览</h2><small>最近监测 ' +
+          time(d.feed.ts, true) +
+          ' · 北京时间</small></div><div class="tools">' +
+          button("刷新", "refresh") +
+          button("签发申请", "page", "2", "primary") +
+          "</div></div>" +
+          '<div class="stats">' +
+          stat("HTTPS 服务", ok, rows.length, "已通过验证") +
+          stat("终端信任", trusted, clients.length, "已确认信任") +
+          stat("吊销列表", valid, 2, "签名及有效期正常") +
+          "</div>" +
+          (alerts.length
+            ? '<div class="bad warn">' +
+              alerts.map(esc).join("<br>") +
+              " " +
+              button("查看终端", "page", "3") +
+              "</div>"
+            : "") +
+          '<div class="panel"><div class="row"><h3>内网服务</h3><small>约每分钟检查一次</small></div>' +
+          table(["服务 / 地址", "检查结果", "到期日期", "剩余时间", "操作"], rows) +
+          "</div>" +
+          '<div class="panel"><div class="row"><h3>学校证书链</h3>' +
+          button("全部证书", "page", "1") +
+          "</div>" +
+          table(
+            ["层级", "证书名称", "证书到期", "吊销列表下次更新期限"],
+            authorities.map((c) => [
+              c.kind === "root" ? "根证书" : "签发证书",
+              esc(c.name),
+              time(c.end),
+              time(d.crls[c.kind === "root" ? 0 : 1], true),
+            ]),
+          ) +
+          "</div>" +
+          '<div class="panel"><h3>自动续签安排</h3><p>现有内网服务每周日 03:25 检查，剩余有效期不超过 45 天时自动续签。吊销列表每天更新。</p><p class="sub">手工签发的证书需单独部署。更换服务器密钥后，还要在 Mac mini 上同步更新自动续签使用的证书请求。</p></div>'
+        );
+      }
+      function library() {
+        return (
+          '<div class="row"><h2>证书库</h2>' +
+          button("签发申请", "page", "2", "primary") +
+          '</div><div class="panel"><h3>学校 CA 与服务证书</h3><p class="sub">展开查看指纹并下载公钥证书。平台不提供私钥下载。</p>' +
+          d.certs
+            .map((c) => {
+              const leaf = c.kind === "leaf";
+              const status = c.pending
+                ? badge("吊销待发布", "bad")
+                : c.revoked
+                  ? badge("已吊销", "bad")
+                  : c.end <= d.now
+                    ? badge("已到期", "bad")
+                    : !leaf
+                      ? badge(c.kind === "root" ? "学校根证书" : "签发证书")
+                      : !fresh() || !d.feed.tls[c.name]
+                        ? badge("待核查", "bad")
+                        : c.active
+                          ? badge("使用中", "good")
+                          : badge("未在用");
+              return (
+                '<details id="cert-' +
+                c.key +
+                '"><summary>' +
+                status +
+                "　<strong>" +
+                esc(c.name) +
+                "</strong>　<small>到期 " +
+                time(c.end) +
+                '</small></summary><div class="details"><p>有效期　' +
+                time(c.start, true) +
+                " 至 " +
+                time(c.end, true) +
+                "</p><p>序列号　<code>" +
+                esc(c.serial) +
+                "</code></p><p>SHA-256　<code>" +
+                esc(c.key) +
+                '</code></p><div class="tools">' +
+                ["cer", "pem", ...(leaf ? ["chain"] : [])]
+                  .map((fmt) =>
+                    button(
+                      fmt === "chain" ? "下载证书链" : "下载 " + fmt.toUpperCase(),
+                      "download",
+                      c.key + "/" + fmt,
+                    ),
+                  )
+                  .join("") +
+                (leaf && !c.active && !c.revoked && !c.pending && fresh() && d.feed.tls[c.name]
+                  ? button("吊销证书", "revoke", c.key, "danger")
+                  : "") +
+                "</div></div></details>"
+              );
+            })
+            .join("") +
+          "</div>"
+        );
+      }
+      function applications() {
+        return (
+          '<h2>签发申请</h2><form class="panel" id="apply"><h3>申请服务证书</h3><p>已授权的 IP 可提交证书签名请求（CSR）。其他内网 IP 或域名只登记申请，需另行扩展签发范围。</p><label for="target">服务器 IP 或域名</label><input id="target" list="hosts" maxlength="253" placeholder="请选择或输入地址" required><datalist id="hosts">' +
+          Object.keys(d.servers)
+            .map((ip) => '<option value="' + esc(ip) + '"></option>')
+            .join("") +
+          '</datalist><div id="csrBox" hidden><label for="csr">证书签名请求</label><p class="sub">粘贴服务器生成的 PEM 格式 CSR，使用至少 2048 位 RSA 密钥，通用名称须与 IP 一致。请勿粘贴私钥。</p><textarea id="csr" rows="7" maxlength="16384" placeholder="-----BEGIN CERTIFICATE REQUEST-----"></textarea></div><label for="confirm">再次输入相同地址确认</label><input id="confirm" required autocomplete="off"><button class="primary" id="submit">登记新地址</button></form><div class="panel"><h3>最近申请</h3>' +
+          table(
+            ["时间", "地址", "结果", "详情"],
+            d.requests.map((a) => [
+              time(a.ts, true),
+              esc(a.target),
+              esc(a.state),
+              a.fingerprint ? button("查看证书", "cert", a.fingerprint) : "—",
+            ]),
+          ) +
+          "</div>"
+        );
+      }
+      function trust() {
+        return (
+          '<h2>终端信任</h2><div class="panel"><div class="row"><input id="search" aria-label="设备名称" placeholder="查找设备名称"><select id="filter" aria-label="信任状态"><option value="">全部状态</option><option value="installed">已信任</option><option value="missing">未信任</option><option value="unknown">未上报</option><option value="unavailable">无法检查</option></select></div><p class="sub">显示客户端最近一次上报的结果。未上报不代表未安装。数据同步于 ' +
+          time(d.feed.ts, true) +
+          '</p><div id="devices"></div></div>'
+        );
+      }
+      function filter() {
+        const labels = { installed: "已信任", missing: "未信任", unavailable: "无法检查", unknown: "未上报" };
+        const list = d.feed.clients.filter(
+          (c) =>
+            (!$("filter").value || c.trust === $("filter").value) &&
+            c.name.toLowerCase().includes($("search").value.trim().toLowerCase()),
+        );
+        $("devices").innerHTML =
+          "<small>共 " +
+          list.length +
+          " 台</small>" +
+          table(
+            ["设备名称", "客户端版本", "学校 CA", "更新结果"],
+            list.map((c) => [
+              esc(c.name),
+              esc(c.version),
+              badge(
+                labels[c.trust] || "未上报",
+                c.trust === "installed" ? "good" : c.trust === "missing" ? "bad" : "",
+              ),
+              esc(c.status),
+            ]),
+          );
+      }
+      function events() {
+        return (
+          '<div class="row"><h2>操作记录</h2>' +
+          button("刷新", "refresh") +
+          '</div><div class="panel"><h3>最近 200 条记录</h3>' +
+          table(
+            ["时间（北京时间）", "来源", "操作", "详情"],
+            d.events.map((e) => [time(e.ts, true), esc(e.who), esc(e.action), esc(e.detail)]),
+          ) +
+          "</div>"
+        );
+      }
+      function render(index) {
+        page = index;
+        $("login").hidden = true;
+        $("user").hidden = $("nav").hidden = false;
+        $("nav").innerHTML = pages
+          .map(
+            (s, i) =>
+              '<button data-act="page" data-arg="' +
+              i +
+              '" aria-current="' +
+              (page === i) +
+              '">' +
+              s +
+              "</button>",
+          )
+          .join("");
+        $("view").innerHTML = [overview, library, applications, trust, events][page]();
+        if (page === 3) {
+          $("search").oninput = $("filter").onchange = filter;
+          filter();
+        }
+        if (page === 2) {
+          $("target").oninput = () => {
+            const allowed = Object.prototype.hasOwnProperty.call(d.servers, $("target").value.trim());
+            $("csrBox").hidden = !allowed;
+            $("csr").required = allowed;
+            $("submit").textContent = allowed ? "确认签发" : "登记新地址";
+          };
+          $("apply").onsubmit = async (e) => {
+            e.preventDefault();
+            const b = $("submit");
+            b.disabled = true;
+            try {
+              const csr = $("csrBox").hidden ? "" : $("csr").value.trim();
+              if (
+                csr &&
+                !/^-----BEGIN CERTIFICATE REQUEST-----[a-zA-Z0-9+/=\s]+-----END CERTIFICATE REQUEST-----$/.test(
+                  csr,
+                )
+              )
+                throw Error("只可提交 PEM 格式的证书签名请求。");
+              const result = await api("/apply", {
+                target: $("target").value.trim().toLowerCase(),
+                csr,
+                confirm: $("confirm").value.trim().toLowerCase(),
+              });
+              notice(result.message);
+              await reload();
+              if (result.key) showCert(result.key);
+            } catch (err) {
+              notice(err.message);
+            } finally {
+              b.disabled = false;
+            }
+          };
+        }
+      }
+      async function reload() {
+        const old = token;
+        const result = await api("/data");
+        if (old === token && token) {
+          d = result;
+          render(page);
+        }
+      }
+      function showCert(key) {
+        render(1);
+        const item = $("cert-" + key);
+        if (item) {
+          item.open = true;
+          item.scrollIntoView({ block: "center" });
+        }
+      }
+      document.addEventListener("click", async (e) => {
+        const b = e.target.closest("[data-act]");
+        if (!b) return;
+        const { act, arg } = b.dataset;
+        try {
+          if (act === "page") {
+            render(Number(arg));
+            scrollTo(0, 0);
+          }
+          if (act === "refresh") await reload();
+          if (act === "cert") showCert(arg);
+          if (act === "download") {
+            const file = await api("/public/" + arg, null, true);
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(file);
+            a.download = "school-" + arg.slice(0, 12) + "." + arg.split("/")[1];
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+          }
+          if (act === "revoke") {
+            const c = d.certs.find((c) => c.key === arg);
+            const answer = prompt(
+              "吊销后无法撤销。请确认 " +
+                c.name +
+                " 已在所有服务完成换证。请输入「吊销 " +
+                arg.slice(-12) +
+                "」",
+            );
+            if (answer) {
+              const res = await api("/revoke", { key: arg, confirm: answer });
+              notice(res.message);
+              await reload();
+            }
+          }
+        } catch (err) {
+          notice(err.message);
+        }
+      });
+      async function login(code) {
+        try {
+          const r = await api("/login", { code });
+          token = r.token;
+          sessionStorage.setItem("auth", token);
+          sessionStorage.setItem("deadline", Date.now() + 3600000);
+          await start();
+        } catch (err) {
+          reset();
+          notice(err.message);
+        }
+      }
+      async function start() {
+        if (!token) return reset();
+        clearTimeout(expiry);
+        expiry = setTimeout(reset, Math.max(0, Number(sessionStorage.getItem("deadline")) - Date.now()));
+        try {
+          await reload();
+        } catch (err) {
+          reset();
+          notice(err.message);
+        }
+      }
+      $("login").onsubmit = (e) => {
+        e.preventDefault();
+        const value = $("pin").value;
+        $("pin").value = "";
+        login(value);
+      };
+      $("logout").onclick = async () => {
+        try {
+          await api("/logout", {});
+        } finally {
+          reset();
+        }
+      };
+      setInterval(() => {
+        if (token && !document.hidden && (page === 0 || page === 4))
+          reload().catch((err) => notice(err.message));
+      }, 60000);
+      window.addEventListener("pageshow", (e) => {
+        if (e.persisted) start();
+      });
+      if (fragment) login(fragment);
+      else start();
+    </script>
+  </body>
+</html>

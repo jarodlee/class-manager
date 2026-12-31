@@ -1,0 +1,15 @@
+[Unit]
+Description=School certificate status reporter
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=wolpanel
+ExecStart=/usr/bin/python3 -B /opt/wolpanel/pki-report.py /etc/wolpanel/pki-report.json
+TimeoutStartSec=30
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
