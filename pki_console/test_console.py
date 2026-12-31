@@ -109,8 +109,8 @@ class ConsoleTest(unittest.TestCase):
         self.headers["Authorization"] = "Bearer " + result.json["token"]
         self.assertEqual(self.call("/login", {"code": pin}).status_code, 401)
 
-    def feed(self, ts):
-        data = json.dumps(dict(ts=ts, clients=[], tls={HOST: fp(self.active)})).encode()
+    def feed(self, ts, clients=None):
+        data = json.dumps(dict(ts=ts, clients=clients or [], tls={HOST: fp(self.active)})).encode()
         header = {"X-Real-IP": SOURCE, "X-Report": hmac.new(self.secret, data, "sha256").hexdigest()}
         return self.client.post(
             "/ingest", base_url=ORIGIN, headers=header, data=data, content_type="application/json"
@@ -188,6 +188,19 @@ class ConsoleTest(unittest.TestCase):
         self.assertEqual(self.feed(now - 600).status_code, 400)
         self.assertEqual(self.feed(now).status_code, 200)
         self.assertEqual(self.feed(now).status_code, 409)
+
+    def test_managed_client_status(self):
+        self.login()
+        now = int(time.time())
+        old = dict(name="Test", trust="missing", version="old", status="waiting")
+        current = dict(old, trust="installed", checked=now, repaired=now,
+                       policy=dict(repair="repaired", firefox="set", chrome="conflict",
+                                   edge="set", firefoxHome="disabled"))
+        self.assertEqual(self.feed(now, [old, current]).status_code, 200)
+        self.assertEqual(self.call("/data").json["feed"]["clients"], [old, current])
+        for bad in (dict(current, policy={"firefox":"other"}), dict(current, checked="abc"),
+                    dict(current, policy={"address":"unknown"}), dict(current, policy=[])):
+            self.assertEqual(self.feed(now + 1, [bad]).status_code, 400)
 
     def test_requests(self):
         self.login()

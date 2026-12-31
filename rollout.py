@@ -140,6 +140,27 @@ def advance_deferred(r):
         if r.get('version')!='legacy' and number(r.get('version'))<number(version):
             r.update(target=version,status='等待接入')
 
+def school_report(r, data):
+    # Client reports are diagnostic only. Never accept an address, path or command.
+    policy=data.get('schoolPolicy')
+    repair=('ok','repaired','failed','blocked','disabled','error','invalid')
+    allowed=('set','conflict','waiting','disabled','error')
+    fields=('firefox','chrome','edge','firefoxHome')
+    if (r.get('schoolTrust') and isinstance(policy,dict)
+        and type(policy.get('cycle')) is int and 0<policy['cycle']<2**40
+        and policy.get('repair') in repair
+        and (policy['repair'] not in ('ok','repaired') or r['schoolTrust']=='installed')
+        and all(policy.get(k,'waiting') in allowed for k in fields)):
+        if r.get('policyCycle')!=policy['cycle']:
+            r['policyCycle']=policy['cycle']
+            r['policyAt']=int(time.time())
+            if policy['repair']=='repaired':
+                r['repairedAt']=r['policyAt']
+        r['schoolPolicy']={k:policy[k] for k in ('repair',*fields) if k in policy}
+    else:
+        for k in ('schoolPolicy','policyAt','policyCycle'):
+            r.pop(k,None)
+
 def heartbeat(d,data,mac,ip):
     r=record(d)
     expire(r)
@@ -152,6 +173,7 @@ def heartbeat(d,data,mac,ip):
         r['schoolTrust']=trust
     else:
         r.pop('schoolTrust',None)
+    school_report(r,data)
     advance_deferred(r)
     target=r.get('target')
     if v=='legacy' or number(v)>=number(version) or (target in packages and number(v)>=number(target)):

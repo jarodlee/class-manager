@@ -283,14 +283,28 @@ def create(folder):
                 abort(409)
             known = inventory()
             allowed = ("installed", "unknown", "missing", "unavailable")
+            core = {"name", "version", "status", "trust"}
             for row in data["clients"]:
                 if (
                     not isinstance(row, dict)
-                    or set(row) != {"name", "version", "status", "trust"}
-                    or not all(isinstance(v, str) and len(v) <= 256 for v in row.values())
+                    or set(row) not in (core, core | {"policy", "checked", "repaired"})
+                    or not all(isinstance(row[k], str) and len(row[k]) <= 256 for k in core)
                     or row["trust"] not in allowed
                 ):
                     abort(400)
+                policy = row.get("policy", {})
+                if (
+                    not isinstance(policy, dict)
+                    or set(policy) - {"firefox", "chrome", "edge", "firefoxHome", "repair"}
+                    or any(type(row.get(k, 0)) is not int or not 0 <= row.get(k, 0) < 2**40
+                           for k in ("checked", "repaired"))
+                ):
+                    abort(400)
+                for key, value in policy.items():
+                    choices = (("ok", "repaired", "failed", "blocked", "disabled", "error", "invalid")
+                               if key == "repair" else ("set", "conflict", "waiting", "disabled", "error"))
+                    if value not in choices:
+                        abort(400)
             for target, digest in data["tls"].items():
                 if not isinstance(digest, str):
                     abort(400)

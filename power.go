@@ -48,6 +48,13 @@ func main() {
 	var ack, result string
 	var previous adapterSample
 	var trust string
+	var policyReport map[string]any
+	var monitor *schoolMonitor
+	if schoolRootSHA256 != "" {
+		if path, err := os.Executable(); err == nil && strings.EqualFold(path, filepath.Join(os.Getenv("ProgramFiles"), "ClassPower", "ClassPower.exe")) {
+			monitor = &schoolMonitor{root: fixedRoot(cert, schoolRootSHA256), homepage: schoolHomepage}
+		}
+	}
 	var trustCheck time.Time
 	for ; ; time.Sleep(8 * time.Second) {
 		macs := macList()
@@ -56,14 +63,14 @@ func main() {
 		if runtime.GOARCH == "386" {
 			ms |= uint64(hi) << 32
 		}
-		if time.Now().After(trustCheck) {
-			trust = schoolTrust()
+		if monitor != nil && time.Now().After(trustCheck) {
+			trust, policyReport = monitor.check(windowsSchool{}, time.Now())
 			trustCheck = time.Now().Add(time.Minute)
 		}
 		current := sampleNetwork()
 		rates := current.rates(previous)
 		previous = current
-		b, _ := json.Marshal(map[string]any{"schoolTrust": trust, "rates": rates, "version": version, "macs": macs, "uptime": ms / 1000, "ack": ack, "result": result})
+		b, _ := json.Marshal(map[string]any{"schoolTrust": trust, "schoolPolicy": policyReport, "rates": rates, "version": version, "macs": macs, "uptime": ms / 1000, "ack": ack, "result": result})
 		resp, err := c.Post("https://"+serverAddr+":5443/agent", "application/json", bytes.NewReader(b))
 		if err != nil {
 			continue

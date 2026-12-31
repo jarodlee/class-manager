@@ -755,31 +755,77 @@
       }
       function trust() {
         return (
-          '<h2>终端信任</h2><div class="panel"><div class="row"><input id="search" aria-label="设备名称" placeholder="查找设备名称"><select id="filter" aria-label="信任状态"><option value="">全部状态</option><option value="installed">已信任</option><option value="missing">未信任</option><option value="unknown">未上报</option><option value="unavailable">无法检查</option></select></div><p class="sub">显示客户端最近一次上报的结果。未上报不代表未安装。数据同步于 ' +
+          '<div class="row"><h2>终端信任</h2>' +
+          button("刷新", "refresh") +
+          '</div><div class="panel"><div class="row"><input id="search" aria-label="设备名称" placeholder="查找设备名称"><select id="filter" aria-label="信任状态"><option value="">全部状态</option><option value="installed">已信任</option><option value="missing">未信任</option><option value="unknown">未上报</option><option value="unavailable">无法检查</option><option value="repaired">有修复记录</option><option value="attention">修复或策略异常</option></select></div><p class="sub">显示客户端最近一次上报的结果。策略已配置表示注册表已核对，实际生效取决于浏览器版本和管理方式。约每分钟刷新，数据同步于 <span id="feedTime">' +
           time(d.feed.ts, true) +
-          '</p><div id="devices"></div></div>'
+          '</span></p><div id="devices"></div></div>'
         );
       }
       function filter() {
         const labels = { installed: "已信任", missing: "未信任", unavailable: "无法检查", unknown: "未上报" };
+        const policyLabel = {
+          set: "已配置",
+          conflict: "保留已有策略",
+          disabled: "已停用",
+          error: "检查失败",
+          waiting: "待处理",
+        };
+        const repairLabel = {
+          ok: "正常",
+          repaired: "修复成功",
+          failed: "修复失败，稍后重试",
+          blocked: "系统已禁用此证书",
+          disabled: "修复已停用",
+          error: "无法检查",
+          invalid: "证书或时间异常",
+        };
+        function homes(c) {
+          const p = c.policy || {};
+          return (
+            [
+              ["Chrome", p.chrome],
+              ["Edge", p.edge],
+              ["Firefox", p.firefoxHome],
+            ]
+              .filter(([, v]) => v)
+              .map(([name, v]) => name + " · " + (policyLabel[v] || "未上报"))
+              .join("<br>") || "—"
+          );
+        }
+        const choice = $("filter").value;
+        function matches(c) {
+          if (choice === "repaired") return Boolean(c.repaired);
+          if (choice === "attention")
+            return (
+              c.trust === "missing" ||
+              c.trust === "unavailable" ||
+              Object.values(c.policy || {}).some((v) =>
+                ["error", "conflict", "blocked", "failed", "invalid"].includes(v),
+              )
+            );
+          return !choice || c.trust === choice;
+        }
         const list = d.feed.clients.filter(
-          (c) =>
-            (!$("filter").value || c.trust === $("filter").value) &&
-            c.name.toLowerCase().includes($("search").value.trim().toLowerCase()),
+          (c) => matches(c) && c.name.toLowerCase().includes($("search").value.trim().toLowerCase()),
         );
         $("devices").innerHTML =
           "<small>共 " +
           list.length +
           " 台</small>" +
           table(
-            ["设备名称", "客户端版本", "学校 CA", "更新结果"],
+            ["设备 / 版本", "学校 CA", "证书自检", "Firefox 信任策略", "主页策略", "更新结果"],
             list.map((c) => [
-              esc(c.name),
-              esc(c.version),
+              "<strong>" + esc(c.name) + "</strong><br><small>" + esc(c.version) + "</small>",
               badge(
                 labels[c.trust] || "未上报",
                 c.trust === "installed" ? "good" : c.trust === "missing" ? "bad" : "",
               ),
+              (repairLabel[c.policy?.repair] || "未上报") +
+                (c.checked ? "<br><small>检查 " + time(c.checked, true) + "</small>" : "") +
+                (c.repaired ? "<br><small>最近修复 " + time(c.repaired, true) + "</small>" : ""),
+              policyLabel[c.policy?.firefox] || "—",
+              homes(c),
               esc(c.status),
             ]),
           );
@@ -858,7 +904,10 @@
         const result = await api("/data");
         if (old === token && token) {
           d = result;
-          render(page);
+          if (page === 3 && $("feedTime")) {
+            $("feedTime").textContent = time(d.feed.ts, true);
+            filter();
+          } else render(page);
         }
       }
       function showCert(key) {
@@ -944,7 +993,7 @@
         }
       };
       setInterval(() => {
-        if (token && !document.hidden && (page === 0 || page === 4))
+        if (token && !document.hidden && (page === 0 || page === 3 || page === 4))
           reload().catch((err) => notice(err.message));
       }, 60000);
       window.addEventListener("pageshow", (e) => {

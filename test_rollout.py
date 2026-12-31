@@ -69,6 +69,16 @@ with tempfile.TemporaryDirectory() as tmp:
         else:raise AssertionError('unlisted peer changed TLS contexts')
     r.record(d).clear()
     assert not beat(schoolTrust='installed') and r.record(d)['schoolTrust']=='installed'
+    pol=dict(cycle=5,repair='repaired',firefox='set',edge='conflict',chrome='set',firefoxHome='set')
+    with patch('rollout.time.time',return_value=1700000000):
+        assert not beat(schoolTrust='installed',schoolPolicy=pol)
+    assert r.record(d)['repairedAt']==1700000000 and r.record(d)['schoolPolicy']['edge']=='conflict'
+    assert not beat(schoolTrust='installed',schoolPolicy=pol)
+    assert r.record(d)['policyAt']==1700000000
+    assert not beat(schoolTrust='installed',schoolPolicy=dict(pol,cycle=6,repair='ok'))
+    assert r.record(d)['repairedAt']==1700000000 and r.record(d)['policyAt']!=1700000000
+    assert not beat(schoolTrust='installed',schoolPolicy=dict(pol,chrome='invalid'))
+    assert 'schoolPolicy' not in r.record(d)
     assert not beat(schoolTrust='missing') and r.record(d)['schoolTrust']=='missing'
     assert not beat(schoolTrust='unknown') and 'schoolTrust' not in r.record(d)
     assert not beat()

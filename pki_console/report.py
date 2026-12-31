@@ -37,6 +37,9 @@ def clients(conf):
         results.append(
             dict(
                 name=name or f"设备 {number}",
+                policy=record.get("schoolPolicy", {}),
+                checked=record.get("policyAt", 0),
+                repaired=record.get("repairedAt", 0),
                 trust=record.get("schoolTrust") or "unknown",
                 status=record.get("status") or "未上报",
                 version=record.get("version") or "—",

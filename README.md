@@ -97,6 +97,7 @@ export CLASSPOWER_KEY="$HOME/.classpower/release.key"
 python3 installer/release.py init
 sh installer/build-agents.sh
 sh installer/package.sh
+go test school.go school_test.go
 go test telemetry.go telemetry_test.go
 go test snapshot_size.go snapshot_size_test.go
 go test snapshot_upload.go snapshot_upload_test.go
@@ -113,9 +114,15 @@ go test update.go update_test.go
 
 1. 构建目录的 cert.pem 放学校 TLS 根证书。迁移期同时包含原有的自签名服务器公开证书，确保新客户端也可以和未换证的服务器通信。不得放入私钥。
 2. 通过独立可信渠道核实根证书指纹。仅在受管构建时为构建和打包两步设置同一 SCHOOL_CA_SHA256 环境变量，取值为根证书 DER 的 SHA-256 小写十六进制值，不带冒号。构建器校验根证书自签名、有效期、签发用途和服务器身份验证用途。更改配置后必须重新构建四个程序。手工用 NSIS 打包时使用同一份校验后的 school-root.cer 并指定 -DSCHOOL_TLS_ROOT。
-3. 普通及修复安装在客户端成功启动后导入该固定公钥证书到 Windows 本机 Root。受管静默更新使用相同策略。客户端只读检查系统证书库，约一分钟后在更新记录中以 schoolTrust 报告 installed、missing 或 unavailable。此字段只作诊断，不授予任何权限。仅上报 installed 不能保证每个浏览器都信任该 CA。
-4. 根证书会影响本机其他应用。卸载客户端保留学校共用信任，移除由管理员按已核实的精确指纹统一操作。安装包只应通过可信分发渠道提供。全新机器可通过校内软件分发或组策略先安装，避免首次下载时还没有 CA。
+3. 受管版从 1.5.6 开始由安装目录中的系统任务在启动时及约每分钟检查一次本机 Root。只从内嵌证书包读取固定指纹、自签名和有效期均符合要求的学校根证书。缺失时仅新增该证书并复查。修复失败间隔 15 分钟重试。无法确认系统证书库状态、证书被列入 Disallowed 或证书无效时不导入。服务器不能指定待导入证书。
+4. 管理员可在 HKLM 下的 `SOFTWARE\Policies\ClassPower` 中设置 DWORD `DisableTrustRepair=1` 暂停补装，设置 `DisableBrowserPolicy=1` 暂停浏览器策略写入。停用或卸载不删除共用证书和已生效的策略。撤销信任前应先停止修复，再按核实的指纹统一移除。初装应通过可信渠道分发。
 5. 服务端 cert.pem 按服务器证书、中间证书的顺序存放，key.pem 为对应的服务器私钥。客户端校验服务器 IP 和证书链。同一 CA 下普通续签只需替换服务端文件并重新加载。更换根证书时需重新迁移。
+
+#### 浏览器与检查结果
+
+受管构建通过 Firefox 的 ImportEnterpriseRoots 策略使用 Windows 证书库，适用于 Windows 上的 Firefox 60 / ESR 60 起。该选项会让 Firefox 使用系统信任的其他根证书。构建前可单独设置 `SCHOOL_HOMEPAGE` 为 HTTPS 站点根地址，启用 Chrome、Edge、Firefox 主页策略。留空不设置主页。站点地址和证书指纹保留在本地构建环境。
+
+每次只补齐缺少的策略，保留冲突的管理设置，不编辑浏览器用户配置，不关闭浏览器，不替换启动页、恢复会话或新标签页。部分浏览器在未加入域或未纳入企业管理的设备上可能忽略主页策略。检查结果描述系统和策略状态，不能保证浏览器已应用。客户端通过原心跳上报 schoolTrust 和 schoolPolicy，仅用于诊断。后台按服务端收到新检查结果的时间显示最近检查、最近修复。离线期间显示上次结果。
 
 已有固定 IP 的老客户端可在服务器配置目录暂放 legacy-cert.pem、legacy-key.pem 和 legacy-tls.json。仅将确实使用原证书且尚未升级的设备列入冻结名单。示例使用文档保留地址。
 
