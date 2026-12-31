@@ -106,8 +106,13 @@ class Cards:
         task = self.pending.pop(d['id'], None)
         if task:
             device = hashlib.sha256(d['id'].encode()).hexdigest()[:10]
-            log.info('snapshot device=%s group=%s result=%s elapsed=%.2fs',
-                     device, task['group'], text, self.p.now()-task['created'])
+            sent = task.get('sent_at')
+            received = task.get('received_at')
+            log.info('snapshot device=%s group=%s result=%s elapsed=%.2fs dispatch_ms=%s upload_ms=%s bytes=%d',
+                     device, task['group'], text, self.p.now()-task['created'],
+                     round(1000*(sent-task['created'])) if sent is not None else '-',
+                     round(1000*(received-sent)) if received is not None and sent is not None else '-',
+                     task.get('size', 0))
             d['shot_status'] = text
 
     def revoke(self, actor):
@@ -259,7 +264,7 @@ class Cards:
                 task['queued'] = True
                 return jsonify(mac=mac, wait=500+secrets.randbelow(500))
             self.dispatched.append(now)
-        task.update(sent=True, expires=now+35)
+        task.update(sent=True, sent_at=now, expires=now+35)
         return jsonify(id=task['id'], kind='snapshot', wait=1000, mac=mac)
 
     def receive(self, d, data):
@@ -275,6 +280,7 @@ class Cards:
                 abort(409)
             if task.get('saving'):
                 abort(503)
+            task.update(received_at=self.p.now(), size=request.content_length or 0)
             result = data.get('result')
             if result != 'ok':
                 self.finish(d, '已取消' if result == 'cancelled' else '桌面不可用')

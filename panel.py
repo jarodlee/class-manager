@@ -5,6 +5,7 @@ import sys
 from wechat_bridge import Bridge
 import rollout
 from cards import Cards
+from tls_queue import enable_parallel_tls
 from flask import Flask,request,session,abort,redirect,render_template,jsonify,send_file
 from cheroot.wsgi import Server
 from cheroot.ssl.builtin import BuiltinSSLAdapter
@@ -451,6 +452,14 @@ def send_wall():
     data=request.get_json()
     with lock:return walls.assign(group_devices(data.get('group')),data)
 
+@app.after_request
+def desktop_diagnostics(response):
+    # Metadata only. Never log an image, identity header or task token.
+    if request.path == '/agent/desktop' and response.status_code >= 400:
+        logging.warning('desktop rejected peer=%s bytes=%s status=%d',
+                        request.remote_addr, request.content_length, response.status_code)
+    return response
+
 @app.post('/agent/desktop')
 def desktop():
     ip=request.remote_addr
@@ -560,7 +569,7 @@ class MigrationTLS(BuiltinSSLAdapter):
 
 if __name__=='__main__':
     tls=Server((host,5443),app,numthreads=20,timeout=15,request_queue_size=128)
-    tls.ssl_adapter=MigrationTLS(config)
+    enable_parallel_tls(tls, MigrationTLS(config))
     http=Server((host,5000),app)
     tls.prepare()
     http.prepare()
@@ -573,4 +582,7 @@ if __name__=='__main__':
         Thread(target=callback.serve,daemon=True).start()
     except OSError:
         logging.exception('WeChat callback unavailable')
-    tls.serve()
+    try:
+        tls.serve()
+    finally:
+        tls.ssl_adapter.shutdown()

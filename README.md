@@ -55,7 +55,7 @@
 | 文件 | 用途 |
 | --- | --- |
 | cards.py、device_card.html、telemetry*.go、share_windows.go、snapshot_size.go、snapshot_upload.go | 单次截图、缩略图和网卡速率 |
-| panel.py、index.html | 登录、设备分组、电源控制和网页 |
+| panel.py、tls_queue.py、index.html | 登录、设备分组、电源控制、HTTPS 并发连接和网页 |
 | software.py、software.html、controls_windows.go、programs.go | 应用目录、桌面操作及执行反馈 |
 | walls.py、rollout.py | 图片库、客户端升级、任务记录 |
 | power.go、update.go | Windows 心跳、电源操作及验证更新 |
@@ -130,13 +130,15 @@ go test update.go update_test.go
 {"minimum":"1.5.5","peers":{"example-device-id":"192.0.2.11"}}
 ```
 
+HTTPS 监听器使用独立的握手线程池，最多同时处理 12 个握手，在途上限 96，排队与握手合计最多 5 秒。最多保留 192 条空闲长连接，以便客户端心跳和桌面任务复用连接。慢连接、桌面接口拒绝状态及截图分派、上报时间和字节数记入服务日志，日志不写入图片、任务令牌或身份凭据。升级 Cheroot 前请运行 `python3 deploy/test.py`，其中包括使用临时证书和模拟图像的 50 台回环并发测试。
+
 同一来源 IP 下仍有名单内旧版时使用原证书，达到最低版本后新连接使用学校证书。仅当已确认特定机位换证后握手失败时，可在同一 JSON 中用 retryPeers 列出该机位的 IP，收到其拒绝新证书的 TLS 告警后让后续连接沿用原证书一小时，再试新证书。此过渡只决定出示哪张证书，不参与身份授权。设备更换地址后应复核过渡名单。完成迁移后移除过渡配置并重启服务，安全归档原证书和密钥。
 
 ## 部署与使用
 
 可在配置目录 WOL_CONFIG 中放入 brand.json，使用 title、owner、email 字段分别设置平台名称、版权方和联系邮箱。同目录可放入小尺寸 PNG 校徽 school.png，重启服务后内网和手机端同步生效。站点资料仅保留在部署环境。
 
-- 创建无登录权限的 wolpanel 系统用户和组。将 panel.py、traffic.py、traffic.html、cards.py、device_card.html、rollout.py、walls.py、wechat_bridge.py、wechat.html、mobile.py、mobile.html、software.py、software.html、index.html、mac_list.txt、ClassPowerSetup.exe、release.json、release.pub 部署到 /opt/wolpanel/。程序文件仅管理员可写。
+- 创建无登录权限的 wolpanel 系统用户和组。将 panel.py、tls_queue.py、traffic.py、traffic.html、cards.py、device_card.html、rollout.py、walls.py、wechat_bridge.py、wechat.html、mobile.py、mobile.html、software.py、software.html、index.html、mac_list.txt、ClassPowerSetup.exe、release.json、release.pub 部署到 /opt/wolpanel/。程序文件仅管理员可写。
 - 将 deploy/ 下三个 systemd 单元复制到 /etc/systemd/system/。默认使用 /usr/bin/python3，若使用虚拟环境请修改 ExecStart，确保服务账户可访问依赖。
 - 执行以下命令。服务状态、分组变更、壁纸和下发记录保存在 /var/lib/wolpanel/，升级前请备份。
 
