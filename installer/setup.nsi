@@ -1,7 +1,7 @@
 Unicode true
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
-!define VERSION "1.5.4"
+!define VERSION "1.5.5"
 !include "x64.nsh"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassPower-LAN"
 !include "WinVer.nsh"
@@ -249,7 +249,26 @@ Section "Install"
  WriteRegDWORD HKLM "${KEY}" "NoModify" 1
  WriteRegDWORD HKLM "${KEY}" "NoRepair" 1
  Delete "$INSTDIR\ClassPower.old"
+!ifdef SCHOOL_TLS_ROOT
+ # Managed deployment only. No remote URL, arbitrary certificate input or trust refresh.
+ StrCpy $Step "安装学校内网 HTTPS 根证书"
+ DetailPrint "$Step"
+ ClearErrors
+ File /oname=school-root.cer "school-root.cer"
+ IfErrors trust_failed
+ nsExec::ExecToStack /TIMEOUT=15000 '"$SYSDIR\certutil.exe" -addstore Root "$INSTDIR\school-root.cer"'
+ Pop $0
+ Pop $1
+ StrCmp $0 "0" trust_done
+ trust_failed:
+ MessageBox MB_ICONEXCLAMATION|MB_OK "客户端已运行，但未能确认学校内网 HTTPS 根证书。请联系管理员核对本机证书库。" /SD IDOK
+ SetErrorLevel 2
+ Goto done
+ trust_done:
+ MessageBox MB_OK|MB_ICONINFORMATION "客户端已启动，学校内网 HTTPS 根证书已安装到本机。卸载客户端不会移除学校共用证书。" /SD IDOK
+!else
  MessageBox MB_OK|MB_ICONINFORMATION "机房电源客户端已安装并启动。$\r$\n约 10 秒后，请在控制台确认本机显示“已接入”。" /SD IDOK
+ !endif
  Goto done
  rollback:
  !insertmacro TaskCmd '/End /TN "ClassPower-Desktop"'
@@ -294,6 +313,7 @@ Section "Uninstall"
  !insertmacro TaskCmd '/Delete /TN "ClassPower-Update" /F'
  Delete "$INSTDIR\ClassPower.exe"
  IfFileExists "$INSTDIR\ClassPower.exe" uninstall_failed
+ Delete "$INSTDIR\school-root.cer"
  Delete "$INSTDIR\device.key"
  Delete "$INSTDIR\desktop.key"
  Delete "$INSTDIR\started-*.txt"

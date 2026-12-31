@@ -1,4 +1,5 @@
 import json
+import ssl
 import walls
 import sys
 from wechat_bridge import Bridge
@@ -511,9 +512,55 @@ def agent():
 cards=Cards(sys.modules[__name__])
 wechat=Bridge(sys.modules[__name__])
 
+class MigrationTLS(BuiltinSSLAdapter):
+    """Temporary certificate selection for registered, fixed-IP legacy clients only.
+
+    Both contexts enforce the same HTTPS policy. Peer addresses never grant
+    access. Use a frozen roster to avoid enrolling new hosts into legacy TLS.
+    """
+    def __init__(self, folder):
+        super().__init__(str(folder/'cert.pem'),str(folder/'key.pem'))
+        file=folder/'legacy-tls.json'
+        self.by_ip={}
+        self.retry_after={}
+        self.retry_peers=set()
+        if file.exists():
+            migration=json.loads(file.read_text())
+            self.cutover=rollout.number(migration['minimum'])
+            if not self.cutover:raise ValueError('Invalid TLS cutover version')
+            for key,ip in migration['peers'].items():
+                if key in devices and not devices[key]['disabled']:
+                    self.by_ip.setdefault(ip,[]).append(key)
+            # Only explicitly diagnosed peers may retry with the old pin.
+            self.retry_peers={ip for ip in migration.get('retryPeers',[]) if ip in self.by_ip}
+            if self.by_ip:
+                self.legacy=BuiltinSSLAdapter(str(folder/'legacy-cert.pem'),str(folder/'legacy-key.pem'))
+
+    def use_legacy(self,ip):
+        for key in self.by_ip.get(ip,()):
+            version=rollout.number(rollout.records.get(key,{}).get('version'))
+            if version and version<self.cutover:return True
+        return False
+
+    def wrap(self,sock):
+        if not self.by_ip:return super().wrap(sock)
+        ip=sock.getpeername()[0]
+        if self.use_legacy(ip) or self.retry_after.get(ip,0)>now():
+            return self.legacy.wrap(sock)
+        try:
+            return super().wrap(sock)
+        except ssl.SSLError as exc:
+            if ip not in self.retry_peers or exc.reason!='SSLV3_ALERT_BAD_CERTIFICATE':raise
+            # No retry on this socket. The next connection uses the original
+            # certificate for one hour. Neither context disables verification.
+            self.retry_after[ip]=now()+3600
+            logging.warning('TLS migration: client %s rejected new chain, retry in one hour',ip)
+            return None,{}
+
+
 if __name__=='__main__':
     tls=Server((host,5443),app,numthreads=20,timeout=15,request_queue_size=128)
-    tls.ssl_adapter=BuiltinSSLAdapter(str(config/'cert.pem'),str(config/'key.pem'))
+    tls.ssl_adapter=MigrationTLS(config)
     http=Server((host,5000),app)
     tls.prepare()
     http.prepare()

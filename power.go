@@ -47,6 +47,8 @@ func main() {
 	}
 	var ack, result string
 	var previous adapterSample
+	var trust string
+	var trustCheck time.Time
 	for ; ; time.Sleep(8 * time.Second) {
 		macs := macList()
 		lo, hi, _ := tick.Call()
@@ -54,10 +56,14 @@ func main() {
 		if runtime.GOARCH == "386" {
 			ms |= uint64(hi) << 32
 		}
+		if time.Now().After(trustCheck) {
+			trust = schoolTrust()
+			trustCheck = time.Now().Add(time.Minute)
+		}
 		current := sampleNetwork()
 		rates := current.rates(previous)
 		previous = current
-		b, _ := json.Marshal(map[string]any{"rates": rates, "version": version, "macs": macs, "uptime": ms / 1000, "ack": ack, "result": result})
+		b, _ := json.Marshal(map[string]any{"schoolTrust": trust, "rates": rates, "version": version, "macs": macs, "uptime": ms / 1000, "ack": ack, "result": result})
 		resp, err := c.Post("https://"+serverAddr+":5443/agent", "application/json", bytes.NewReader(b))
 		if err != nil {
 			continue

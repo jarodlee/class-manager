@@ -82,7 +82,7 @@ python3 deploy/test.py
 示例使用文档地址段 192.0.2.0/24，部署前替换为本地地址。客户端或二级路由器的上联口需在服务器的 /24 网段，服务器应能在指定接口解析其网卡地址。服务端准备 Linux、systemd、iproute2、iputils-ping、arp-scan 及上述 Python 依赖。
 
 1. 将 deploy/panel.env.example 复制到 /etc/wolpanel/panel.env，填写 WOL_HOST 和 WOL_INTERFACE。免密例外默认关闭，只有同时设置指定 IP 和 MAC 才生效。IP 与 MAC 可被冒用，仅在受控网络启用。
-2. 准备含服务器 IP 的 TLS 证书 cert.pem 及私钥 key.pem，放入 /etc/wolpanel/。构建客户端时将同一份公开证书复制到源码根目录，私钥只保留在服务器。更新证书前先安排客户端信任迁移。
+2. 准备含服务器 IP 的 TLS 证书 cert.pem 及私钥 key.pem，放入 /etc/wolpanel/。默认构建可将该公开证书复制到源码根目录。使用自有 CA 时请按下文准备客户端信任链和换证过渡配置。服务器私钥只保留在对应主机。
 3. 在安全目录运行 python3 /path/to/class-manager/deploy/password.py，将生成的 password.hash 放入 /etc/wolpanel/。确保只有管理员和服务账户可读取必要配置。
 4. 参考 deploy/mac_list.example 创建本地 mac_list.txt。每行一个名称和一列 MAC，多网卡用英文分号连接。示例全部为合成地址。可从空文件开始接入。预置机位的地址推算和例外值见 panel.py，按实际座位表调整。
 5. 在 /etc/wolpanel/targets 中每行填写一个需要做 ARP 在线检查的已管理设备地址。同步修改 wolpanel-arp@.service 中的网卡名。网络响应仅表示设备可达，关机后的失联也可能是网络原因。
@@ -106,6 +106,24 @@ go test update.go update_test.go
 ```
 
 首次部署生成独立的 Ed25519 签名密钥。后续发版复用同一把密钥和 release.pub；妥善离线备份私钥。已有部署请指定原签名密钥，避免旧客户端无法验证更新。更新版本时同步修改 VERSION 和 installer/setup.nsi 顶部的 VERSION，启动标记由它生成。签名覆盖版本与安装包摘要，和 Windows 代码签名分别处理。
+
+### 可选的受管 Windows 内网证书部署
+
+仅在学校明确批准管理本机 HTTPS 信任的部署中启用。默认构建不修改 Windows 证书库。安装包签名与 HTTPS 证书各自独立。
+
+1. 构建目录的 cert.pem 放学校 TLS 根证书。迁移期同时包含原有的自签名服务器公开证书，确保新客户端也可以和未换证的服务器通信。不得放入私钥。
+2. 通过独立可信渠道核实根证书指纹。仅在受管构建时为构建和打包两步设置同一 SCHOOL_CA_SHA256 环境变量，取值为根证书 DER 的 SHA-256 小写十六进制值，不带冒号。构建器校验根证书自签名、有效期、签发用途和服务器身份验证用途。更改配置后必须重新构建四个程序。手工用 NSIS 打包时使用同一份校验后的 school-root.cer 并指定 -DSCHOOL_TLS_ROOT。
+3. 普通及修复安装在客户端成功启动后导入该固定公钥证书到 Windows 本机 Root。受管静默更新使用相同策略。客户端只读检查系统证书库，约一分钟后在更新记录中以 schoolTrust 报告 installed、missing 或 unavailable。此字段只作诊断，不授予任何权限。仅上报 installed 不能保证每个浏览器都信任该 CA。
+4. 根证书会影响本机其他应用。卸载客户端保留学校共用信任，移除由管理员按已核实的精确指纹统一操作。安装包只应通过可信分发渠道提供。全新机器可通过校内软件分发或组策略先安装，避免首次下载时还没有 CA。
+5. 服务端 cert.pem 按服务器证书、中间证书的顺序存放，key.pem 为对应的服务器私钥。客户端校验服务器 IP 和证书链。同一 CA 下普通续签只需替换服务端文件并重新加载。更换根证书时需重新迁移。
+
+已有固定 IP 的老客户端可在服务器配置目录暂放 legacy-cert.pem、legacy-key.pem 和 legacy-tls.json。仅将确实使用原证书且尚未升级的设备列入冻结名单。示例使用文档保留地址。
+
+```json
+{"minimum":"1.5.5","peers":{"example-device-id":"192.0.2.11"}}
+```
+
+同一来源 IP 下仍有名单内旧版时使用原证书，达到最低版本后新连接使用学校证书。仅当已确认特定机位换证后握手失败时，可在同一 JSON 中用 retryPeers 列出该机位的 IP，收到其拒绝新证书的 TLS 告警后让后续连接沿用原证书一小时，再试新证书。此过渡只决定出示哪张证书，不参与身份授权。设备更换地址后应复核过渡名单。完成迁移后移除过渡配置并重启服务，安全归档原证书和密钥。
 
 ## 部署与使用
 

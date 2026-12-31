@@ -39,3 +39,9 @@ screens/
 previous/
 traffic.sqlite*
 edge-brief.json
+*.cer
+*.csr
+*.crl
+*.key.enc
+*.chain
+legacy-tls.json

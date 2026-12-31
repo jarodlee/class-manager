@@ -41,6 +41,36 @@ with tempfile.TemporaryDirectory() as tmp:
     assert c.post('/publish',json={},**agent).status_code==403
     assert c.post('/publish',json={},**opts).status_code==403
     assert c.get('/',**opts).status_code==200
+    migration=object.__new__(p.MigrationTLS)
+    migration.by_ip={ip:[key]}
+    migration.cutover=r.number('1.5.5')
+    assert not migration.use_legacy(ip)
+    r.record(d)['version']='1.5.4'
+    assert migration.use_legacy(ip) and not migration.use_legacy('192.0.2.12')
+    r.record(d)['version']='1.5.5'
+    assert not migration.use_legacy(ip)
+    from unittest.mock import Mock
+    import ssl
+    peer=Mock()
+    peer.getpeername.return_value=(ip,443)
+    migration.retry_peers={ip}
+    migration.retry_after={}
+    migration.legacy=Mock()
+    exc=ssl.SSLError('certificate rejected')
+    exc.reason='SSLV3_ALERT_BAD_CERTIFICATE'
+    with patch.object(p.BuiltinSSLAdapter,'wrap',side_effect=exc) as normal:
+        assert migration.wrap(peer)==(None,{})
+        migration.wrap(peer)
+        migration.legacy.wrap.assert_called_once_with(peer)
+        assert normal.call_count==1
+        peer.getpeername.return_value=('192.0.2.12',443)
+        try:migration.wrap(peer)
+        except ssl.SSLError:pass
+        else:raise AssertionError('unlisted peer changed TLS contexts')
+    r.record(d).clear()
+    assert not beat(schoolTrust='installed') and r.record(d)['schoolTrust']=='installed'
+    assert not beat(schoolTrust='missing') and r.record(d)['schoolTrust']=='missing'
+    assert not beat(schoolTrust='unknown') and 'schoolTrust' not in r.record(d)
     assert not beat()
     assert publish()==49
     assert not beat('1.1.98')

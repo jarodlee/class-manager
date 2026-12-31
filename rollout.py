@@ -147,6 +147,11 @@ def heartbeat(d,data,mac,ip):
     v=data.get('version')
     if not number(v):v='legacy'
     r['version']=v
+    trust=data.get('schoolTrust')
+    if trust in ('installed','missing','unavailable'):
+        r['schoolTrust']=trust
+    else:
+        r.pop('schoolTrust',None)
     advance_deferred(r)
     target=r.get('target')
     if v=='legacy' or number(v)>=number(version) or (target in packages and number(v)>=number(target)):
