@@ -485,12 +485,18 @@
         />
         <button class="primary">进入管理平台</button>
       </form>
+      <div class="panel" id="local-entry" hidden>
+        <h2>本机会话已结束</h2>
+        <p>本机可免密进入管理平台。离开时请锁定 Mac。</p>
+        <button class="primary" id="reenter">重新进入</button>
+      </div>
       <section id="view" aria-live="polite"></section>
       <div id="notice" role="status" hidden></div>
     </main>
     <footer>© 高花亭小学 · 仅限校内授权管理人员使用</footer>
     <script nonce="__NONCE__">
       "use strict";
+      const localEntry = ["https://127.0.0.1:8443", "https://localhost:8443"].includes(location.origin);
       const fragment = location.hash.slice(1);
       if (location.hash) history.replaceState(null, "", "/");
       const $ = (id) => document.getElementById(id);
@@ -529,7 +535,8 @@
         sessionStorage.clear();
         clearTimeout(expiry);
         $("view").replaceChildren();
-        $("login").hidden = false;
+        $("login").hidden = localEntry;
+        $("local-entry").hidden = !localEntry;
         $("nav").hidden = $("user").hidden = true;
       }
       async function api(path, data, blob = false) {
@@ -791,7 +798,7 @@
       }
       function render(index) {
         page = index;
-        $("login").hidden = true;
+        $("local-entry").hidden = $("login").hidden = true;
         $("user").hidden = $("nav").hidden = false;
         $("nav").innerHTML = pages
           .map(
@@ -902,7 +909,7 @@
       });
       async function login(code) {
         try {
-          const r = await api("/login", { code });
+          const r = localEntry ? await api("/local-login", {}) : await api("/login", { code });
           token = r.token;
           sessionStorage.setItem("auth", token);
           sessionStorage.setItem("deadline", Date.now() + 3600000);
@@ -943,7 +950,12 @@
       window.addEventListener("pageshow", (e) => {
         if (e.persisted) start();
       });
-      if (fragment) login(fragment);
+      $("reenter").onclick = () => login();
+      if (localEntry) {
+        $("user").querySelector("small").textContent = "超级管理员 · 本机免密";
+        $("logout").textContent = "结束会话";
+        login();
+      } else if (fragment) login(fragment);
       else start();
     </script>
   </body>

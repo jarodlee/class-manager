@@ -142,6 +142,19 @@ def create(folder):
         f = db.execute("SELECT body FROM feeds WHERE id=1").fetchone()
         return json.loads(f[0]) if f else dict(ts=0, clients=[], tls={})
 
+    # Only the two dedicated loopback listeners may set this flag. The LAN
+    # listener strips it and replaces X-Real-IP with the socket peer.
+    def local_entry():
+        return (
+            request.headers.get("X-Console-Loopback") == "yes"
+            and request.headers.get("X-Real-IP") in ("127.0.0.1", "::1")
+            and request.host in ("localhost:8443", "127.0.0.1:8443")
+        )
+
+    def binding():
+        # A browser may switch between IPv4 and IPv6 for localhost.
+        return request.host if local_entry() else request.headers["X-Real-IP"]
+
     @app.before_request
     def guard():
         peer = request.headers.get("X-Real-IP", "")
@@ -149,22 +162,28 @@ def create(folder):
             remote = ipaddress.ip_address(peer)
         except ValueError:
             abort(403)
-        if remote not in network or request.host != conf["origin"][8:]:
+        local = local_entry()
+        if not local and (remote not in network or request.host != conf["origin"][8:]):
             abort(403)
         if request.path == "/ingest":
-            if request.method != "POST" or peer != conf["sender"]:
+            if local or request.method != "POST" or peer != conf["sender"]:
                 abort(403)
             return
-        if request.method == "POST" and (
-            request.headers.get("Origin") != conf["origin"] or not request.is_json
-        ):
+        origin = "https://" + request.host if local else conf["origin"]
+        if request.method == "POST" and (request.headers.get("Origin") != origin or not request.is_json):
+            abort(403)
+        if request.path == "/local-login":
+            if not local or request.method != "POST" or request.headers.get("Sec-Fetch-Site") != "same-origin":
+                abort(403)
+            return
+        if local and request.path == "/login":
             abort(403)
         if request.path in ("/", "/logo.png", "/login"):
             return
         token = request.headers.get("Authorization", "")
         with LOCK:
             record = sessions.get(token)
-            if not record or record[0] != peer or record[1] < time.time():
+            if not record or record[0] != binding() or record[1] < time.time():
                 abort(401)
 
     @app.after_request
@@ -175,6 +194,8 @@ def create(folder):
                 "Referrer-Policy": "no-referrer",
                 "X-Content-Type-Options": "nosniff",
                 "X-Frame-Options": "DENY",
+                "Cross-Origin-Opener-Policy": "same-origin",
+                "Cross-Origin-Resource-Policy": "same-origin",
                 "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; script-src 'nonce-"
                 + getattr(request, "nonce", "none")
                 + "'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
@@ -190,6 +211,23 @@ def create(folder):
     @app.get("/logo.png")
     def logo():
         return send_file(folder / "school.png", mimetype="image/png")
+
+    def issue_session(db, detail):
+        now = time.time()
+        for k, v in list(sessions.items()):
+            if v[1] < now:
+                del sessions[k]
+        token = secrets.token_urlsafe(36)
+        sessions["Bearer " + token] = (binding(), now + 3600)
+        log(db, "登录", detail)
+        return jsonify(token=token)
+
+    @app.post("/local-login")
+    def local_login():
+        if request.get_json() != {}:
+            abort(400)
+        with LOCK, closing(db_at(folder)) as db:
+            return issue_session(db, "本机免密 · " + request.host)
 
     @app.post("/login")
     def login():
@@ -214,13 +252,7 @@ def create(folder):
                 log(db, "登录失败", "无效或已过期的一次性口令")
                 abort(401)
             fails[src].clear()
-            for k, v in list(sessions.items()):
-                if v[1] < now:
-                    del sessions[k]
-            token = secrets.token_urlsafe(36)
-            sessions["Bearer " + token] = (src, now + 3600)
-            log(db, "登录", "超级管理员")
-            return jsonify(token=token)
+            return issue_session(db, "超级管理员")
 
     @app.post("/logout")
     def logout():

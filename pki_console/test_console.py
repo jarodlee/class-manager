@@ -135,6 +135,53 @@ class ConsoleTest(unittest.TestCase):
         self.assertEqual(self.call("/logout", {}).status_code, 200)
         self.assertEqual(self.call("/data").status_code, 401)
 
+    def test_loopback(self):
+        for host, peer in (("localhost", "::1"), ("localhost", "127.0.0.1"), ("127.0.0.1", "127.0.0.1")):
+            origin = f"https://{host}:8443"
+            headers = {
+                "X-Real-IP": peer,
+                "X-Console-Loopback": "yes",
+                "Origin": origin,
+                "Sec-Fetch-Site": "same-origin",
+            }
+
+            def post(path="/local-login", **extra):
+                return self.client.post(path, base_url=origin, headers={**headers, **extra}, json={})
+
+            def data():
+                return self.client.get("/data", base_url=origin, headers=headers).status_code
+
+            self.assertEqual(data(), 401)
+            self.assertEqual(post(**{"X-Real-IP": SOURCE}).status_code, 403)
+            self.assertEqual(post(**{"X-Console-Loopback": ""}).status_code, 403)
+            self.assertEqual(post(**{"Sec-Fetch-Site": "cross-site"}).status_code, 403)
+            self.assertEqual(post(Origin="https://localhost:443").status_code, 403)
+            self.assertEqual(post(Origin="").status_code, 403)
+            self.assertEqual(post("/ingest").status_code, 403)
+            self.assertEqual(post("/login").status_code, 403)
+            result = post()
+            self.assertEqual(result.status_code, 200)
+            headers["Authorization"] = "Bearer " + result.json["token"]
+            self.assertEqual(data(), 200)
+            if host == "localhost":
+                headers["X-Real-IP"] = "127.0.0.1"
+                self.assertEqual(data(), 200)
+            self.assertEqual(self.call("/data", headers={**headers, **self.headers}).status_code, 401)
+            other = "https://127.0.0.1:8443" if host == "localhost" else "https://localhost:8443"
+            self.assertEqual(self.client.get("/data", base_url=other, headers=headers).status_code, 401)
+            self.assertEqual(post("/logout").status_code, 200)
+            self.assertEqual(data(), 401)
+
+    def test_no_local_login_via_lan(self):
+        for peer in (SOURCE, HOST, "127.0.0.1", "::1"):
+            headers = {
+                **self.headers,
+                "X-Real-IP": peer,
+                "X-Console-Loopback": "yes",
+                "Sec-Fetch-Site": "same-origin",
+            }
+            self.assertEqual(self.call("/local-login", {}, headers).status_code, 403)
+
     def test_feed(self):
         self.assertEqual(self.call("/ingest", {}, {"X-Real-IP": SOURCE}).status_code, 403)
         now = int(time.time())
