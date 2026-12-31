@@ -156,3 +156,46 @@ with tempfile.TemporaryDirectory() as tmp:
     ticket=beat(0,version='1.4.0').json['id']
     assert package(1,ticket).status_code==403 and package(0,ticket).status_code==200
     print('PASS: NAT teacher sections, migration, manual moves, isolation, credentials, persistence, desktop, power, wallpaper and package')
+
+    # Adapter order can change while a virtual switch is being initialized.
+    from unittest.mock import patch
+    import time
+    vm='00:15:5d:00:00:01'
+    nic='00:00:5e:00:53:01'
+    spare='00:00:5e:00:53:02'
+    assert p.routed_nics([vm,macs[0],nic,gateway,None])[0]==nic
+    assert p.routed_nics([vm])==[vm]
+    start()
+    entry=p.newcomers[b['id']]
+    entry['mac']=vm
+    p.save_enrollment()
+    start()
+    entry=p.newcomers[b['id']]
+    assert beat(1,macs=[nic],repairVirtualUntil=time.time()+100).status_code==403
+    entry['repairVirtualUntil']=time.time()-1
+    assert beat(1,macs=[nic]).status_code==403
+    entry['repairVirtualUntil']=time.time()+1200
+    assert beat(1,macs=[nic]).status_code==403
+    entry['repairVirtualUntil']=time.time()+300
+    assert beat(0,macs=[nic]).status_code==403
+    assert beat(1,macs=[nic],version='1.4.0').status_code==403
+    with patch.object(p,'managed',return_value=True):
+        assert beat(1,macs=[nic]).status_code==403
+    with patch.dict(p.owners,{nic:a['id']}):
+        assert beat(1,macs=[nic]).status_code==403
+    p.routers[prefix+'.9']='02:00:00:00:02:09'
+    p.neigh=lambda i:{ip:gateway,p.macip:p.trusted,prefix+'.9':p.routers[prefix+'.9']}
+    assert request('/agent/desktop',desktop[1],dict(status='controls',version=p.rollout.version,macs=[nic])).status_code==403
+    assert beat(1,macs=[macs[0],gateway,vm[:-1]+'2']).status_code==403
+    assert c.post('/agent',headers={'X-ClassPower-Identity':tokens[1]},
+                  json=dict(macs=[nic],version=p.rollout.version,uptime=50),**another).status_code==403
+    with patch.object(p,'save_enrollment',side_effect=OSError('offline')):
+        assert beat(1,macs=[nic]).status_code==500
+        assert p.newcomers[b['id']]['mac']==vm and p.devices[b['id']]['macs']==[vm]
+    assert beat(1,macs=[vm[:-1]+'2',nic]).status_code==200
+    assert p.newcomers[b['id']]['mac']==nic and 'repairVirtualUntil' not in p.newcomers[b['id']]
+    assert p.devices[b['id']]['macs']==[nic] and p.managed(p.devices[b['id']])
+    start()
+    assert p.newcomers[b['id']]=={k:(nic if k=='mac' else v) for k,v in entry.items() if k!='repairVirtualUntil'}
+    assert beat(1,macs=[spare]).status_code==403 and beat(1,macs=[nic]).status_code==200
+    print('PASS: stable adapter preference and one-time authorized NAT adapter correction')

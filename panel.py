@@ -1,4 +1,5 @@
 import json
+import time
 import ssl
 import walls
 import sys
@@ -104,13 +105,47 @@ def routed_key(ip, observed, desktop=False):
         proof=hashlib.sha256(('desktop:'+proof).encode()).hexdigest()
     return 'r-'+hashlib.sha256(('id:'+proof).encode()).hexdigest()[:32]
 
+# Hyper-V, VMware, VirtualBox and other temporary interfaces can disappear
+# between installation and the next login. Prefer a stable adapter at enrollment.
+def virtual_nic(mac):
+    return mac.startswith(('00:15:5d:', '00:50:56:', '00:0c:29:', '00:05:69:',
+                           '00:1c:14:', '08:00:27:', '00:16:3e:', '00:1c:42:'))
+
+def routed_nics(macs):
+    valid=[m for m in macs if isinstance(m,str) and re.fullmatch('([0-9a-f]{2}:){5}[0-9a-f]{2}',m)
+           and not int(m[:2],16)&1 and m!='00:00:00:00:00:00' and m not in routers.values()]
+    return sorted(valid,key=lambda m:(virtual_nic(m), bool(int(m[:2],16)&2)))
+
+def repair_virtual_nic(key, d, entry, macs, version):
+    # A local administrator must opt in this exact enrollment for one change.
+    # Never take that authorization from the agent or a desktop request.
+    until=entry.get('repairVirtualUntil',0)
+    if (not virtual_nic(entry['mac']) or not 0 < until-time.time() <= 600
+        or rollout.number(version)<(1,4,1) or managed(d) or d['job'] or rollout.busy(d)):
+        return False
+    reserved=set(owners) | {row['mac'] for row in newcomers.values()}
+    candidates=[m for m in routed_nics(macs) if not virtual_nic(m)
+                and not int(m[:2],16)&2 and m not in reserved]
+    if not candidates:
+        return False
+    replacement=dict(entry,mac=candidates[0])
+    replacement.pop('repairVirtualUntil')
+    newcomers[key]=replacement
+    try:
+        save_enrollment()
+    except OSError:
+        newcomers[key]=entry
+        raise
+    d['macs']=[replacement['mac']]
+    logging.warning('NAT adapter correction device=%s',hashlib.sha256(key.encode()).hexdigest()[:10])
+    return True
+
 def routed_device(key,ip,macs=None,version=None):
     # Called under lock. Only a heartbeat may register a fresh installation.
     if key not in newcomers:
         if rollout.number(version)<(1,4,1) or not isinstance(macs,list):
             abort(403)
-        mac=next((m for m in macs if isinstance(m,str) and re.fullmatch('([0-9a-f]{2}:){5}[0-9a-f]{2}',m)
-                  and not int(m[:2],16)&1 and m!='00:00:00:00:00:00' and m not in routers.values()),None)
+        mac=next(iter(routed_nics(macs)),None)
         if not mac or len(newcomers)>=1000:
             abort(403)
         entry=dict(routed=True,mac=mac,ip=ip,group='teachers',name='路由电脑 · '+key[-8:].upper())
@@ -126,8 +161,13 @@ def routed_device(key,ip,macs=None,version=None):
     if not d.get('routed') or entry['ip']!=ip or d['disabled']:
         abort(403)
     if macs is not None and entry['mac'] not in macs:
-        abort(403)
-    return d,entry['mac']
+        if not repair_virtual_nic(key,d,entry,macs,version):
+            if version and now()-d.get('nic_warning',-300)>=300:
+                d['nic_warning']=now()
+                logging.warning('NAT adapter missing device=%s count=%d',
+                                hashlib.sha256(key.encode()).hexdigest()[:10],len(macs))
+            abort(403)
+    return d,newcomers[key]['mac']
 
 def neigh(ip=None):
     args=['/usr/sbin/ip','-4','neigh','show']+([ip] if ip else [])+['dev',os.environ.get('WOL_INTERFACE','eth0')]
