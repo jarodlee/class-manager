@@ -263,7 +263,7 @@ function render(m){
   if(m.state!=='ready'||!m.superadmin){window.clearDeviceCards();if(editor.open)editor.close()}
   model=m;
   for(const state of ['new','pending','ready'])$(state).hidden=m.state!==state;
-  window.softwareRole(m.state==='ready' && m.superadmin===true);
+  window.softwareRole(m.state==='ready',m.superadmin===true,m.scope);
   $('leave').hidden=m.state==='new';$('leave').textContent=m.state==='pending'?'撤回申请':'解除本机授权';
   $('applicant').textContent=(m.name||'')+' · 等待审核';$('code').textContent=m.code||'';
   $('scope').textContent=m.scope||'';$('user').textContent=m.name||'';

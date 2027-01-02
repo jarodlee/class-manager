@@ -161,10 +161,6 @@ class Mobile:
             if not admin:
                 abort(403)
             return b.rename_router(db, data, row['name']+' #'+uid[:6], self.identity)
-        if data.get('op') == 'software':
-            if not admin:
-                abort(403)
-            return b.software.handle(db, uid, row['name']+' #'+uid[:6], self.identity, data, can_publish=True)
         rights = [r for r in rights if r in self.rights]
         p.last_view = p.now()
         unrestricted = scope == 'all'
@@ -175,6 +171,11 @@ class Mobile:
             rows = p.group_devices(scope)
         else:
             rows = {scope: p.devices.get(scope)}
+        if data.get('op') == 'software':
+            # Share exactly the roster resolved for power controls, never a client-supplied scope.
+            return b.software.handle(db, uid, row['name']+' #'+uid[:6], self.identity, data,
+                                     allowed=rows, scope=scope if grouped else 'single',
+                                     valid_until=row['changed']+LIFETIME, can_publish=admin)
         devices = {self.digest(uid+d['id'])[:24]: d for d in rows.values() if d and not d['disabled']}
         op = data.get('op')
         if op == 'editDevice':

@@ -3,6 +3,7 @@ import hashlib
 import json
 import re
 import secrets
+import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from flask import abort, jsonify
@@ -43,7 +44,7 @@ class Software:
         self.catalog = {i:dict(name=name,path='') for i,name in DEFAULTS.items()}
         if self.file.exists():
             self.catalog.update(json.loads(self.file.read_text()))
-        self.until = 0
+        self.until = {}
         self.live, self.focus, self.retry = {}, {}, {}
         self.batch_focus = {}
         self.queues = defaultdict(list)
@@ -78,7 +79,7 @@ class Software:
         wall = p.walls.command(d,mac)
         if wall:
             return wall
-        if (self.until > p.now() or p.cards.waiting(d)) and self.ready(d) and self.retry.get(key,0) <= p.now():
+        if (self.until.get(key,0) > p.now() or p.cards.waiting(d)) and self.ready(d) and self.retry.get(key,0) <= p.now():
             self.retry[key] = p.now()+12
             return dict(action='desktop', id=secrets.token_hex(16), mac=mac)
         return {}
@@ -99,6 +100,7 @@ class Software:
 
     def revoke(self, actor):
         self.p.cards.revoke(actor)
+        self.batches.pop(actor,None)
         for key,q in self.queues.items():
             for job in q[:]:
                 if job['actor']==actor and not job['sent']:
@@ -115,11 +117,18 @@ class Software:
             self.finish(key, job, RESULTS.get(str(data.get('result')), '执行失败'))
         self.expire(key)
         now = p.now()
+        # Revocation is handled under the same lock. Check moves and expiry
+        # again before the desktop can collect a queued command.
+        for job in q[:]:
+            if not job['sent'] and (job['valid_until'] <= time.time() or
+                    (job['group'] and p.membership(d) != job['group'])):
+                self.finish(key,job,'权限已变，取消')
+                q.remove(job)
         if self.ready(d) and not q and p.cards.waiting(d):
             reply = p.cards.dispatch(d,data,mac)
             self.desktop_seen(d, now)
             return reply
-        if not self.ready(d) or (self.until <= now and not q):
+        if not self.ready(d) or (self.until.get(key,0) <= now and not q):
             self.live.pop(key,None)
             for job in q:
                 self.finish(key,job,'已取消')
@@ -197,11 +206,17 @@ class Software:
         return dict(progress=progress, count=len(roster), unknown=sum(not version for _, _, version in roster),
                     token=hashlib.sha256(snapshot.encode()).hexdigest())
 
-    def handle(self, db, actor, who, app, data, *, can_publish=False):
+    def handle(self, db, actor, who, app, data, *, can_publish=False, allowed=None,
+               scope='all', valid_until=float('inf')):
         if not isinstance(data,dict):
             abort(400)
         p, now = self.p, self.p.now()
         action = data.get('command')
+        can_configure = allowed is None or can_publish
+        if not can_configure and action not in ('state','launch','key','volume'):
+            abort(403)
+        roster = p.devices if allowed is None else allowed
+        group_limit = scope if scope in ('students','teachers','ungrouped') else None
         digest = hashlib.sha256(json.dumps(self.catalog,sort_keys=True).encode()).hexdigest()[:20]
         if action=='publish':
             if not can_publish:
@@ -223,12 +238,12 @@ class Software:
             self.bridge.log(db,app,who,detail)
             return jsonify(ok=True)
         devices = {hashlib.sha256((actor+d['id']).encode()).hexdigest()[:20]:d
-                   for d in p.devices.values() if not d['disabled']}
+                   for d in roster.values() if d and not d['disabled']}
         if action=='state':
-            self.until = now+45
             rows = []
             for k,d in devices.items():
                 key = d['id']
+                self.until[key] = now+45
                 self.expire(key)
                 ready = self.ready(d)
                 if ready and k==data.get('focus'):
@@ -237,6 +252,8 @@ class Software:
                 status = ('桌面在线' if connected else '客户端离线' if not p.managed(d)
                           else '需更新至 1.4.0' if not self.supported(d) else '正在连接桌面' if ready else '忙碌')
                 last = self.last.get(key)
+                if last and not can_configure and last['actor']!=actor:
+                    last = None
                 note = ''
                 if last:
                     result = last['result'] or ('等待回执' if last['sent'] else '等待接收')
@@ -248,14 +265,16 @@ class Software:
                                  note=note,noteAt=last['at'] if last else '',
                                  noteSource=last['phase'] if last else '',
                                  update=p.rollout.status(d,p.managed(d)) if can_publish else ''))
-            batch = self.batches.get(actor,[])
+            batch = [j for j in self.batches.get(actor,[]) if j['key'] in devices]
             results = [j['result'] for j in batch]
             updates = None
             if can_publish:
                 updates = dict(version=p.rollout.version, automatic=p.rollout.AUTO_PUBLISH, limit=p.rollout.MAX_DOWNLOADS, groups={
                     g:self.update_plan(actor, g) for g in ('all','students','teachers','ungrouped')})
-            return jsonify(rows=rows,updates=updates,revision=digest,apps=[dict(id=k,builtin=k in DEFAULTS,**v)
-                       for k,v in self.catalog.items()],total=len(results),done=results.count('已执行'),
+            apps = [dict(id=k,builtin=k in DEFAULTS,**v) if can_configure else dict(id=k,name=v['name'])
+                    for k,v in self.catalog.items()]
+            return jsonify(rows=rows,updates=updates,revision=digest,apps=apps,scope=scope,
+                       canConfigure=can_configure,total=len(results),done=results.count('已执行'),
                        pending=results.count(''),failed=[j['device']+' · '+j['result'] for j in batch
                        if j['result'] and j['result']!='已执行'])
         kind, value, target = action, data.get('value'), data.get('target')
@@ -277,17 +296,23 @@ class Software:
             abort(400)
         requested = data.get('targets')
         if target in devices:
+            if requested is not None:
+                abort(400)
             targets = [(target,devices[target])]
         elif target=='custom':
+            if scope=='single':
+                abort(403)
             if not isinstance(requested,list) or not requested or not all(isinstance(k,str) for k in requested):
                 abort(400)
             if len(set(requested))!=len(requested) or any(k not in devices for k in requested):
                 abort(409)
             targets = [(k,devices[k]) for k in requested]
         elif target in ('all','students','teachers','ungrouped'):
+            if scope!='all' and target!=scope:
+                abort(403)
             targets = [(k,d) for k,d in devices.items() if target=='all' or p.membership(d)==target]
         else:
-            abort(400)
+            abort(403 if allowed is not None else 400)
         selected = [(k,d) for k,d in targets if self.ready(d) and (kind!='key' or self.awake(d['id']))]
         if target not in devices and requested != sorted(k for k,d in selected):
             abort(409)
@@ -298,10 +323,11 @@ class Software:
             if len(self.queues[d['id']])>=12:
                 abort(429)
         batch = []
-        self.until = now+45
-        for _,d in selected:
+        for opaque,d in selected:
             key = d['id']
-            job = dict(actor=actor,device=d['name'],id=secrets.token_hex(16),kind=kind,
+            self.until[key] = now+45
+            job = dict(actor=actor,key=opaque,group=group_limit,valid_until=valid_until,
+                       device=d['name'],id=secrets.token_hex(16),kind=kind,
                        value=value,path=path,label=label,sent=False,result='',
                        expires=now+(2 if kind=='key' else 22))
             self.queues[key].append(job)

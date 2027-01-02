@@ -58,6 +58,7 @@ with tempfile.TemporaryDirectory() as temp:
     assert mpost(command='publish').status_code==403
     assert admin.post('/publish',json={},**opts).status_code==404
     code = mpost('apply',name='老师').json['code']
+    assert mpost(command='state').status_code==403
     def grant(enabled, scope='all'):
         text=admin.get('/wechat',**opts).text
         rev=re.search('data-revision="([0-9a-f]+)"',text)[1]
@@ -65,10 +66,15 @@ with tempfile.TemporaryDirectory() as temp:
             revision=rev,scope=scope,superadmin=enabled),**opts).status_code
     assert grant(True,'students')==400
     assert grant(False)==200
-    assert mpost('view').json['superadmin'] is False and mpost(command='state',superadmin=True).status_code==403
+    assert mpost('view').json['superadmin'] is False
+    regular=mpost(command='state',superadmin=True).json
+    assert regular['scope']=='all' and not regular['canConfigure'] and regular['updates'] is None
+    assert all(set(a)=={'id','name'} for a in regular['apps'])
+    assert mpost(command='configure',revision=regular['revision'],superadmin=True).status_code==403
     assert mpost(command='publish',superadmin=True).status_code==403
     assert grant(True)==200 and mpost('view').json['superadmin'] is True
     assert '超级管理员' in admin.get('/wechat',**opts).text
+    sw.until.clear()  # Start the handshake test with the previous software view closed.
     with patch('software.timestamp',return_value='2030-01-02 03:03:01'):
         assert not beat()
     def first_pc(state):
@@ -197,6 +203,12 @@ with tempfile.TemporaryDirectory() as temp:
         assert job['value']==level and job['kind']=='volume'
         poll(ack=job['id'],result='ok')
         assert post().json['done']==1
+        with p.app.test_request_context():
+            teacher_mac=teacher['macs'][0]
+            task=sw.poll(teacher,dict(version=p.rollout.version),teacher_mac).json
+            assert task['value']==level and task['kind']=='volume'
+            sw.poll(teacher,dict(version=p.rollout.version,ack=task['id'],result='ok'),teacher_mac)
+        assert post().json['done']==2
     assert not sw.queues[old['id']]
     lanplan=post().json['updates']['groups']['teachers']
     updates=mpost(command='state').json['updates']
@@ -242,7 +254,44 @@ with tempfile.TemporaryDirectory() as temp:
     assert grant(False)==200 and 'id' not in poll().json
     assert not any(job for queue in sw.queues.values() for job in queue if job['kind']=='key')
     assert mpost(**all_body).status_code==403
-    assert mpost(command='state').status_code==403
+    regular=mpost(command='state').json
+    assert regular['total']==0 and regular['updates'] is None
     assert mpost(**body).status_code==403
     assert not any(d['job'] for d in p.devices.values())
+    tkey=next(r['key'] for r in regular['rows'] if r['name']=='教师机')
+    assert grant(False,'students')==200
+    sw.until.clear()
+    scoped=mpost(command='state',scope='all',superadmin=True,focus=tkey).json
+    assert scoped['scope']=='students' and {r['group'] for r in scoped['rows']}=={'students'}
+    assert teacher['id'] not in sw.until and pc['id'] in sw.until
+    assert mpost(command='volume',target=tkey,value='50').status_code==403
+    assert mpost(command='volume',target=mkey,targets=[mkey,tkey],value='50').status_code==400
+    assert mpost(command='volume',target='teachers',targets=[tkey],value='50').status_code==403
+    assert mpost(command='volume',target='all',targets=[mkey],value='50').status_code==403
+    assert mpost(command='volume',target='custom',targets=sorted([mkey,tkey]),value='50').status_code==409
+    assert not sw.queues[pc['id']] and not sw.queues[teacher['id']]
+    student_keys=sorted(r['key'] for r in scoped['rows'] if r['ready'])
+    assert mpost(command='volume',target='students',targets=student_keys,value='50').json['count']==len(student_keys)
+    assert not sw.queues[teacher['id']]
+    with patch.dict(p.profiles,{pc['id']:dict(group='teachers')}):
+        assert 'id' not in poll().json
+        moved=mpost(command='state').json
+        assert moved['total']==len(student_keys)-1 and not moved['failed']
+        assert mpost(command='key',target=mkey,value='up').status_code==403
+    assert grant(False,pc['id'])==200
+    single=mpost(command='state').json
+    assert single['scope']=='single' and [r['key'] for r in single['rows']]==[mkey]
+    for target in ('custom','all','students'):
+        assert mpost(command='volume',target=target,targets=[mkey],value='100').status_code==403
+    assert mpost(command='launch',target=mkey,value='paint',revision=single['revision'],path='ignored').json['count']==1
+    cmd=poll().json
+    assert cmd['value']=='paint' and not cmd['path']
+    poll(ack=cmd['id'],result='ok')
+    assert mpost(command='key',target=mkey,value='up').json['count']==1
+    sw.queues[pc['id']][0]['valid_until']=0
+    assert 'id' not in poll().json
+    assert mpost(command='volume',target=mkey,value='mute').json['count']==1
+    assert mpost('leave').status_code==200 and 'id' not in poll().json
+    assert mpost(command='state').status_code==403
+    print('PASS: scoped software, hidden paths, mixed targets, single device, moves, grant expiry and revocation')
     print('PASS: branding, update authorization, group isolation, stale version, replay, software roles, allowlist, desktop handshake, single/group/custom/all controls, fleet updates, expiry, revocation')

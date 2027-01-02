@@ -19,13 +19,13 @@
 {% if mobile %}
 <div class="line"><strong>微信内网页控制</strong><a class="flag" href="{{mobile}}/" target="_blank" rel="noopener">打开手机版 ↗</a></div>
 <p>请老师在微信内打开 {{mobile}}/ 并申请授权。当面确认本人和网页显示的 8 位编号，核对后再授权。编号 24 小时内有效。</p>
-<p>超级管理员可管理软件路径、启动应用、发送方向键和调整全机房音量。授予此角色须选择全部电脑和四项电源权限。</p>
+<p>授权后，老师可在所选范围内启动已配置的软件、发送方向键和调整音量。手机端管理软件路径、下发更新和查看访问简报需超级管理员权限。授予此角色须选择全部电脑和四项电源权限。</p>
 <p>授权只绑定当前浏览器，不核验微信身份。自申请起最多 {{ lifetime_days }} 天有效，换设备或清除浏览器数据后需要重新申请。</p>
 {% else %}
 <div class="line"><strong>公众号电源控制</strong><span class="flag {{'' if ready else 'waiting'}}">{{'已配置 · 以微信实测为准' if ready else '等待公众号配置'}}</span></div>
 <p>在公众号发送「申请授权 姓名」，当面核对申请人的微信回复，在下方填入 8 位编号。申请 24 小时内有效。</p>
 {% endif %}
-<p>{% if mobile %}可授权单台、一个分组或全部电脑。全部电脑包含今后新加入的设备。{% else %}每人可管理一个分组或一台电脑。{% endif %}分组权限随电脑归组自动调整。{{"所有网页操作" if mobile else "关机、重启和整组操作"}}需在 60 秒内确认。</p>
+<p>{% if mobile %}可授权单台、一个分组或全部电脑。全部电脑包含今后新加入的设备。{% else %}每人可管理一个分组或一台电脑。{% endif %}分组权限随电脑归组自动调整。{{"网页电源操作" if mobile else "关机、重启和整组操作"}}需在 60 秒内确认。</p>
 </section>
 <div class="line"><h2>微信授权</h2><button type="button" onclick="location.reload()">刷新申请</button></div>
 {% for approved, title in [(false,'待审核'),(true,'已授权')] %}
@@ -70,7 +70,7 @@ for(const form of document.querySelectorAll('.wx form')){
     const superadmin=fields.has('superadmin');
     if(!remove && superadmin && (fields.get('scope')!=='all'||rights.length!==4))return alert('超级管理员需要全部电脑和四项权限。');
     const scope=form.elements.scope.selectedOptions[0].textContent;
-    const actions=Array.from(form.querySelectorAll('input:checked'),x=>x.parentElement.textContent.trim()).join('、');
+    const actions=Array.from(form.querySelectorAll('input:checked'),x=>x.parentElement.textContent.trim()).join('、')+{% if mobile %}'、软件控制'{% else %}''{% endif %};
     if(!confirm(remove?'确定移除该用户的申请或权限？':name+' · '+scope+'\n授权 '+actions+'？'))return;
     try{
       await send('/wechat/access',{revision:form.dataset.revision,name,superadmin,scope:fields.get('scope'),code:fields.get('code'),rights,remove});

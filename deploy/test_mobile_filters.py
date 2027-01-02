@@ -16,8 +16,14 @@ def device(name,**kw):
  return d
 rows=[device('A1'),device('B1',managed=False,online=False,version='',update='未上报版本'),device('C3',version='1.5.0',update='安装任务启动失败'),device('A2',managed=False,version='1.5.0',update='可更新'),device('A3',busy=True,version='1.4.1',update='安装中'),device('A4',online=False,managed=False,version='1.4.1',update='等待接入'),device('教师甲',group='teachers',routed=True,routerNumber='91',version='1.5.0',update='超时，未确认更新'),device('教师乙',group='teachers',routed=True,routerNumber='91'),device('新电脑',group='ungrouped')]
 m=dict(state='ready',superadmin=True,rights=['status','wake','restart','shutdown'],scope='全部电脑',name='示例管理员',teacherRouters=['91','92'],routerNames={'91':'美术室'},groups=dict(students='学生电脑',teachers='教师电脑',ungrouped='未分组'),rows=rows,grouped=True,fresh=True)
+software=dict(scope='students',canConfigure=False,updates=None,revision='sample',total=0,failed=[],
+              apps=[dict(id='paint',name='画图')],rows=[dict(key=d['key'],name=d['name'],group='students',
+              ready=True,connected=True,status='桌面在线') for d in rows[:2]])
 def mock(rt):
  if rt.request.url.endswith('/control'):
+  if rt.request.post_data_json['op']=='software':
+   assert rt.request.post_data_json['command']=='state'
+   return rt.fulfill(json=software)
   assert rt.request.post_data_json['op']=='view'
   return rt.fulfill(json=m)
  if rt.request.resource_type=='document':return rt.fulfill(content_type='text/html',body=html)
@@ -80,5 +86,23 @@ with sync_playwright() as pw:
  check('off',['B1','A4'])
  m.update(rights=['wake']);refresh()
  assert p.locator('#deviceStatus').is_hidden() and p.locator('article').count()==6
+ assert p.locator('#softTab').is_visible() and p.locator('#trafficTab').is_hidden()
+ p.click('#softTab');p.wait_for_selector('[data-app=paint]')
+ assert p.locator('#pathPanel').is_hidden() and p.locator('#updatePanel').is_hidden()
+ def options():return p.locator('#starget option').evaluate_all('opts=>opts.map(o=>o.value)')
+ assert options()==['','custom','students','A1','B1'],options()
+ p.select_option('#starget','custom');p.click('[data-pick="A1"]')
+ assert p.locator('[data-key="up"]').is_enabled()
+ for w in (320,393,430):
+  p.set_viewport_size(dict(width=w,height=900))
+  assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),w
+ m.update(scope='A1',rows=rows[:1],grouped=False)
+ software.update(scope='single',rows=software['rows'][:1])
+ refresh();assert p.locator('#soft').is_hidden()
+ p.click('#softTab');p.wait_for_selector('[data-app=paint]')
+ assert options()==['','A1'] and p.input_value('#starget')=='A1'
+ m.update(state='pending');refresh()
+ assert p.locator('#switcher').is_hidden() and not options()
+ print('PASS: software tab, group selector, single device, restricted panels, stale list reset')
  assert not errors,errors
  print('PASS: status options, search, reset, refresh, router grouping, complete batch scope, permission downgrade, 320-430px')

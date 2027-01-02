@@ -1,5 +1,5 @@
 <style {% if handheld %}nonce="{{nonce}}"{% endif %}>
-#soft [hidden],#soft[hidden],.stabs[hidden]{display:none!important}
+#soft [hidden],#soft[hidden],.stabs[hidden],.stabs [hidden]{display:none!important}
 .stabs{display:flex;background:#e4ebf5;padding:4px;gap:4px;margin-bottom:14px;border-radius:14px}
 .stabs button{flex:1;background:none;border:0;font-size:15px;color:#47607a}
 .stabs [aria-pressed=true]{background:white;color:#145cb4;box-shadow:0 1px 5px #20365619}
@@ -96,7 +96,7 @@
 <p><strong id="autoPublish" hidden>新版自动全量下发已开启。可按组手动补发。</strong>按批下载，离线电脑接入后再排队。只重启客户端，不重启电脑。</p>
 <div class="sstate" id="updateResult" role="status"></div>
 </div>
-<details class="scard"><summary>软件路径管理 · 超级管理员</summary>
+<details class="scard" id="pathPanel" hidden><summary>软件路径管理 · 超级管理员</summary>
 <label>软件<select id="sprogram"><option value="">＋ 添加软件</option></select></label>
 <label>显示名称<input type="text" id="sname" maxlength="30" placeholder="例如 金山打字通"></label>
 <label>客户端安装路径<input type="text" id="spath" maxlength="240" autocomplete="off" spellcheck="false" placeholder="D:\教学软件\TypeEasy.exe"></label>
@@ -184,7 +184,7 @@ async function request(params){
   const res=await fetch(phone?'/control':'/software/api',{method:'POST',credentials:'same-origin',cache:'no-store',
     headers:{'Content-Type':'application/json',[phone?'X-Control':'X-Panel']:'1'},
     body:JSON.stringify({op:'software',...params}),signal:abort.signal});
-  if(!res.ok)throw Error(({400:'请检查名称和本地软件路径，不能包含命令、参数或网络共享。',401:'登录已过期，请重新登录。',403:'需要超级管理员权限。',409:'列表或状态已改变，请刷新，检查名称重复或目标电脑是否可用。',429:'操作过快，请稍后重试。'})[res.status]||'服务暂时不可用。');
+  if(!res.ok)throw Error(({400:'请检查软件或目标电脑。',401:'登录已过期，请重新登录。',403:'没有此操作权限，请刷新并核对授权范围。',409:'列表或状态已改变，请刷新，检查名称重复或目标电脑是否可用。',429:'操作过快，请稍后重试。'})[res.status]||'服务暂时不可用。');
   return await res.json()
  }catch(e){throw Error(e.name==='AbortError'||e instanceof TypeError?'网络异常，请核对执行结果。':e.message)}
  finally{clearTimeout(timer)}
@@ -226,26 +226,33 @@ publish.onclick=async()=>{
 };
 function display(){
  drawUpdate();
+ get('pathPanel').hidden=!state.canConfigure;
  const rows=state.rows, key=selector.value;
  set('sonline',rows.filter(x=>x.connected).length+' / '+rows.length);
- const newHash=JSON.stringify(rows.map(d=>[d.key,d.name,d.status,d.group]));
+ const newHash=JSON.stringify([state.scope,rows.map(d=>[d.key,d.name,d.status,d.group])]);
  if(newHash!==listHash){
   listHash=newHash;selector.replaceChildren(new Option('请选择目标',''));
   const batch=document.createElement('optgroup');batch.label='批量控制';
-  batch.append(new Option('自选多台 · 可跨组','custom'));
-  for(const [k,label] of Object.entries(groups))batch.append(new Option(label+' · 可下发 '+targets(k).length+' 台',k));
-  selector.append(batch);
+  if(state.scope!=='single'){
+   batch.append(new Option(state.scope==='all'?'自选多台 · 可跨组':'自选多台','custom'));
+   for(const [k,label] of Object.entries(groups)){
+    if(state.scope==='all'||state.scope===k)batch.append(new Option(label+' · 可下发 '+targets(k).length+' 台',k));
+   }
+   selector.append(batch);
+  }
   for(const k of ['students','teachers','ungrouped']){
    const group=document.createElement('optgroup');group.label=groups[k];
    for(const d of rows.filter(r=>r.group===k))group.append(new Option(d.name+' · '+d.status,d.key));
    if(group.childElementCount)selector.append(group)
   }
-  selector.value=key;if(selector.selectedIndex<0)selector.value=''
+  selector.value=state.scope==='single'&&rows.length===1?rows[0].key:key;
+  if(selector.selectedIndex<0)selector.value=''
  }
- if(catalog!==state.revision){
-  const saved=editor.value;catalog=state.revision;get('sapps').replaceChildren();editor.replaceChildren(new Option('＋ 添加软件',''));
+ if(catalog!==state.revision||!!editor.options.length!==state.canConfigure){
+  const saved=editor.value;catalog=state.revision;get('sapps').replaceChildren();editor.replaceChildren();
+  if(state.canConfigure)editor.append(new Option('＋ 添加软件',''));
   for(const a of state.apps){
-   editor.append(new Option(a.name,a.id));
+   if(state.canConfigure)editor.append(new Option(a.name,a.id));
    const btn=document.createElement('button'),icon=document.createElement('i');
    btn.dataset.app=a.id;icon.textContent=Array.from(a.name)[0];
    btn.append(icon,document.createTextNode(a.name));btn.onclick=()=>send('launch',a.id,a.name);get('sapps').append(btn)
@@ -294,7 +301,7 @@ async function refresh(){
  finally{loading=false}
 }
 async function configure(remove){
- if(busy||!state)return;
+ if(busy||!state?.canConfigure)return;
  const name=get('sname').value.trim(),path=get('spath').value.trim();
  if(!remove&&(!name||!path)){set('scatalogMsg','请填写软件名称和安装路径。');return}
  if(!confirm(remove?'确认恢复默认路径或移除这款软件？':'保存为所有电脑共用的软件路径？\n'+name+'\n'+path))return;
@@ -344,26 +351,33 @@ editor.onchange=loadEntry;get('ssave').onclick=()=>configure(false);get('sremove
 root.querySelectorAll('[data-key]').forEach(b=>b.onclick=()=>send('key',b.dataset.key,b.textContent));
 root.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>send('volume',b.dataset.level,b.textContent));
 if(phone){
- let reports=false;
+ let reports=false,role='';
  const change=tab=>{
+  if(!role||get(tab).hidden)return;
   disarm();epoch++;active=tab==='softTab';reports=tab==='trafficTab';
   root.hidden=!active;get('ready').hidden=active||reports;
   for(const id of ['powerTab','softTab','trafficTab'])get(id).setAttribute('aria-pressed',String(id===tab));
   window.toggleTraffic(reports);if(active)refresh()
  };
  for(const id of ['powerTab','softTab','trafficTab'])get(id).onclick=()=>change(id);
- window.softwareRole=allowed=>{
+ window.softwareRole=(allowed,admin=false,scope='')=>{
+  const next=allowed?JSON.stringify([admin,scope]):'';
   get('switcher').hidden=!allowed;
-  if(!allowed){
+  get('trafficTab').hidden=!allowed||!admin;
+  if(!allowed||role!==next){
+   role=next;epoch++;pollAt=0;warning='';
+   get('pathPanel').hidden=true;get('pathPanel').open=false;
+   set('sonline','—');set('svolCount','');
    if(reports){reports=false;window.toggleTraffic(false);get('trafficTab').setAttribute('aria-pressed','false')}
-   if(active){epoch++;active=false;root.hidden=true}
+   if(active){active=false;root.hidden=true}
    get('powerTab').setAttribute('aria-pressed','true');get('softTab').setAttribute('aria-pressed','false');
    if(state){
     disarm();picked.clear();pickHash='';get('pickList').replaceChildren();set('pickCount','');set('pickNames','');foldPicker(false);set('skeyInfo','');state=null;updateGroup.value='';set('updateResult','');drawUpdate();catalog='';listHash='';selector.replaceChildren();editor.replaceChildren();
     for(const id of ['sapps','slist','sresult','stargetInfo','spadName','scatalogMsg','snote'])set(id,'');
     get('spath').value='';get('sname').value=''
    }
-  }else get('ready').hidden=active||reports;
+  }
+  if(allowed)get('ready').hidden=active||reports;
  };
  window.reloadSoftware=refresh;
 }else{
