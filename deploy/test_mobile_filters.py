@@ -20,7 +20,7 @@ software=dict(scope='students',canConfigure=False,updates=None,revision='sample'
               apps=[dict(id='paint',name='画图')],rows=[dict(key=d['key'],name=d['name'],group='students',
               ready=True,connected=True,status='桌面在线') for d in rows[:2]])
 entries=[]
-report=dict(site='classroom.example.invalid',since=1234567890,rows=[],summary=dict(
+report=dict(site='classroom.example.invalid',webEnabled=True,since=1234567890,rows=[],summary=dict(
  stamp=1234567990,requests=9,polls=2,sources=2,review=0,denied=0,faults=0,clientErrors=0,redirects=0,
  series=[[1234567890,4,0],[1234567950,5,0]],top=[],paths=[dict(route='/control',method='POST',hits=6,sources=1,errors=0)],
  pages=dict(home=dict(hits=3,sources=2,latest=1234567990,referrer=[dict(label='example.org',hits=3)]),
@@ -31,6 +31,9 @@ def mock(rt):
   if data.get('entered'):entries.append(data['op'])
   if data['op']=='traffic':
    assert data['window'] in ('1h','24h','7d') and data['filter'] in ('all','pages')
+   if data.get('site')=='web':
+    return rt.fulfill(json={**report,'site':'mac-mini','pageNames':{'blog':'博客'},
+        'summary':{**report['summary'],'pages':{'blog':dict(hits=3,sources=2,referrer=[dict(label='blog.example.org',hits=3)])}}})
    return rt.fulfill(json=report)
   if rt.request.post_data_json['op']=='software':
    assert rt.request.post_data_json['command']=='state'
@@ -63,6 +66,12 @@ with sync_playwright() as pw:
  p.click('#trafficTab');p.select_option('#trRange','7d');p.select_option('#trFilter','pages')
  p.get_by_text('请求路径排行',exact=False).click()
  assert 'POST /control' in p.inner_text('#trPathList')
+ p.click('#trSites [data-site=web]');p.wait_for_selector('#trPages [data-page=blog]')
+ assert 'blog.example.org' in p.inner_text('#trBreakdown') and '控制首页' not in p.inner_text('#trPages')
+ p.select_option('#trDimension','country')
+ assert '网络范围' in p.inner_text('#trDimension')
+ p.click('#trSites [data-site=panel]');p.wait_for_selector('#trPages [data-page=home]')
+ assert '博客' not in p.inner_text('#trPages')
  for w in (320,393,430,1100):
   p.set_viewport_size(dict(width=w,height=900))
   assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),w

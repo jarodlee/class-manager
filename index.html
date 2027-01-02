@@ -84,7 +84,7 @@ main{margin-bottom:30px}
 {% else %}
 <main><header><div class="brand">{% if brand.logo %}<img class="school" src="{{brand.logo}}" alt="{{brand.owner}}校徽">{% endif %}<div><h1>{{brand.title}}</h1><small>{% if local %}本机免密{% else %}已登录{% endif %}</small></div></div>
 <div class="line"><a href="/client?v={{release}}">下载 Windows 安装程序 ↓</a>{% if not local %}<button id="logout">退出</button>{% endif %}</div></header>
-<nav aria-label="控制台">{% for item,link,title in [('students','/','学生电脑'),('teachers','/teachers','教师电脑'),('ungrouped','/ungrouped','未分组'),('software','/software','软件控制'),('library','/wallpapers','壁纸库'),('wechat','/wechat','微信授权'),('traffic','/traffic','访问简报')] %}<a href="{{link}}" {% if group==item %}aria-current="page"{% endif %}>{{title}}</a>{% endfor %}</nav>
+<nav aria-label="控制台">{% for item,link,title in [('students','/','学生电脑'),('teachers','/teachers','教师电脑'),('ungrouped','/ungrouped','未分组'),('software','/software','软件控制'),('library','/wallpapers','壁纸库'),('wechat','/wechat','微信授权'),('traffic','/traffic','访问简报')] if item!='traffic' or local %}<a href="{{link}}" {% if group==item %}aria-current="page"{% endif %}>{{title}}</a>{% endfor %}</nav>
 {% if group=='traffic' %}
 {% include 'traffic.html' %}
 </main>

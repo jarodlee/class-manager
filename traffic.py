@@ -12,6 +12,8 @@ import time
 from contextlib import closing
 from urllib.parse import urlsplit
 
+import web_log
+from web_log import referring_site, browser
 from flask import abort, g, jsonify, request
 
 LIMIT = 200000
@@ -51,31 +53,6 @@ def label(data):
     return OPS.get(str(op), '未知操作')
 
 
-def referring_site(value, site):
-    """Store a DNS host only, never credentials, IP literals, paths or parameters."""
-    if not value:
-        return '直接或未提供'
-    try:
-        url = urlsplit(value)
-        host = (url.hostname or '').rstrip('.')
-        if (url.scheme not in ('http','https') or len(host)>253 or url.username is not None
-                or not re.fullmatch(r'(?:[a-z0-9][a-z0-9-]{0,62}\.)+[a-z][a-z0-9-]{0,62}',host)):
-            return '其他或无效来源'
-        return '站内跳转' if host==site else host
-    except ValueError:
-        return '其他或无效来源'
-
-
-def browser(value):
-    ua = value.lower()
-    for key, title in (('micromessenger','微信'),('qqbrowser','QQ 浏览器'),('edg/','Edge'),
-                       ('edgios/','Edge'),('edga/','Edge'),('firefox/','Firefox'),('fxios/','Firefox'),
-                       ('chrome/','Chrome 系'),('crios/','Chrome 系'),('safari/','Safari')):
-        if key in ua:
-            return title
-    return '其他或未知'
-
-
 def source():
     peer = request.remote_addr or ''
     trusted = peer in ('127.0.0.1', '::1')
@@ -104,6 +81,9 @@ class Traffic:
         self.cached = {}
         self.last_clean = 0
         self.edge = None
+        self.web = None
+        self.is_web = False
+        self.sync = 0
         brief = folder/'edge-brief.json'
         if brief.exists():
             try:
@@ -140,6 +120,70 @@ class Traffic:
                        (self.site, int(time.time()), secrets.token_bytes(32)))
             self.since, self.salt = db.execute('SELECT since,salt FROM meta WHERE site=?', (self.site,)).fetchone()
             self.clean(db, int(time.time()))
+
+    def enable_web(self, token_file):
+        if not token_file.exists():
+            return
+        secret = token_file.read_text().strip()
+        if not re.fullmatch('[a-f0-9]{64}',secret):
+            raise ValueError('Invalid web log token')
+        folder = self.path.parent/'mac-web'
+        folder.mkdir(mode=0o700,exist_ok=True)
+        web = Traffic(folder,'https://mac-mini')
+        web.is_web = True
+        with closing(web.connect()) as db, db:
+            if 'event_key' not in {r['name'] for r in db.execute('PRAGMA table_info(events)')}:
+                db.execute('ALTER TABLE events ADD COLUMN event_key TEXT')
+            db.execute('CREATE UNIQUE INDEX IF NOT EXISTS web_dedupe ON events(event_key)')
+        self.web_token = secret
+        self.web = web
+
+    def ingest(self):
+        if not self.web:
+            abort(404)
+        token=request.headers.get('X-Web-Log','')
+        if not token.isascii() or not secrets.compare_digest(token,self.web_token):
+            abort(403)
+        rows=request.get_json()
+        if not isinstance(rows,list) or len(rows)>web_log.BATCH:
+            abort(400)
+        now=int(time.time())
+        web=self.web
+        try:
+            entries=[web.web_entry(r,now) for r in rows]
+        except (TypeError,ValueError):
+            abort(400)
+        with web.lock, closing(web.connect()) as db, db:
+            db.executemany('''INSERT INTO events(event_key,site,stamp,method,route,operation,status,ms,
+                kind,reason,masked,source,country,actor,visitor_ip,page,referrer,browser)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(event_key) DO NOTHING''',entries)
+            if now-web.last_clean>=60 or entries:
+                web.clean(db,now)
+            web.sync=now
+        return '',204
+
+    def web_entry(self, row, now):
+        if not isinstance(row,list):
+            abort(400)
+        uid,stamp,addr,method,route,status,ms,page,ref,client=row
+        if (not all(isinstance(v,str) for v in (uid,addr,method,route,page,ref,client))
+                or not re.fullmatch('[a-f0-9]{64}',uid) or type(stamp)!=int or not now-WEEK-120<stamp<=now+120
+                or type(status)!=int or not 100<=status<=599 or method not in web_log.METHODS
+                or (ms is not None and (type(ms)!=int or not 0<=ms<=86400000))
+                or '%' in addr or route not in web_log.ROUTES
+                or (page and (page not in web_log.PAGES or method!='GET' or status not in (200,304)))
+                or client not in web_log.BROWSERS or (ref not in ('','站内跳转','其他或无效来源','直接或未提供')
+                and referring_site('https://'+ref,self.site)!=ref)):
+            abort(400)
+        ip=ipaddress.ip_address(addr)
+        network='本机' if ip.is_loopback else '内网' if ip.is_private else '外网'
+        tag=hmac.new(self.salt,ip.compressed.encode(),hashlib.sha256).hexdigest()[:16]
+        reason=('服务错误' if status>=500 else '疑似探测' if route in web_log.SENSITIVE
+                else '拒绝或限流' if status in (401,403,429) else '无效请求' if status==400
+                else '未知路径' if route=='/…' and status==404 else '')
+        kind='review' if reason else 'poll' if route=='/server-status/status.json' else 'normal'
+        return (uid,self.site,stamp,method,route,web_log.PAGES.get(page,''),status,ms,kind,reason,
+                '',tag,network,'',ip.compressed,page,ref,client)
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=0.3)
@@ -230,7 +274,7 @@ class Traffic:
         for page, stats in pages.items():
             only = visits+' AND page=?'
             for field in ('country','browser','referrer'):
-                if field=='referrer' and page!='home':
+                if field=='referrer' and page!='home' and not self.is_web:
                     continue
                 stats[field] = [dict(r) for r in db.execute(f"SELECT {field} AS label,count(*) AS hits"+
                     only+f" GROUP BY {field} ORDER BY hits DESC,label LIMIT 8",(*params,page))]
@@ -240,6 +284,13 @@ class Traffic:
         return dict(totals, series=series, top=top, paths=paths, pages=pages, stamp=now)
 
     def report(self, args):
+        site=args.get('site','panel')
+        if site not in ('panel','web'):
+            abort(400)
+        if site=='web' and not self.is_web:
+            if not self.web:
+                abort(404)
+            return self.web.report(args)
         window = args.get('window','24h')
         mode = args.get('filter','all')
         if not isinstance(window,str) or window not in WINDOWS or not isinstance(mode,str) or mode not in FILTERS:
@@ -259,4 +310,6 @@ class Traffic:
                        WHERE site=? AND stamp>=?""" + FILTERS[mode] + ' ORDER BY id DESC LIMIT 100',
                        (self.site, now-WINDOWS[window][0]+1)).fetchall()
             return jsonify(site=self.site, since=self.since, now=now, dropped=self.dropped,
+                           webEnabled=self.is_web or self.web is not None, lastSync=self.sync,
+                           pageNames=web_log.PAGES if self.is_web else None,
                            summary=summary, rows=[dict(r) for r in reversed(rows)], edge=self.edge)

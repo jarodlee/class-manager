@@ -241,7 +241,8 @@ def guard():
     secure=request.is_secure
     if request.host!=host+(':5443' if secure else ':5000'):abort(403)
     ip=request.remote_addr
-    if request.path!='/walls/upload' and request.method=='POST' and (request.content_length is None or request.content_length>(1048576 if request.path=="/agent/desktop" else 8192)):abort(413)
+    limit={'/agent/desktop':1048576, '/traffic/ingest':65536}.get(request.path,8192)
+    if request.path!='/walls/upload' and request.method=='POST' and (request.content_length is None or request.content_length>limit):abort(413)
     if request.path=='/favicon.ico':return '',204
     if request.path in ('/agent','/agent/package','/agent/desktop'):
         if not secure or not ip.startswith(prefix):abort(403)
@@ -261,6 +262,7 @@ def guard():
             session['destination']=request.path
             return redirect('/login')
         abort(401)
+    if request.path in ('/traffic','/traffic/data','/traffic/ingest') and not request.local_mac:abort(403)
     if request.method=='POST' and request.headers.get('X-Panel')!='1':abort(403)
 
 @app.after_request
@@ -382,6 +384,12 @@ def index():
     if group not in ('library','software','traffic'):last_view=now()
     return render_template('index.html',local=request.local_mac,group=group,
                            label=labels[group],release=rollout.version)
+
+@app.post('/traffic/ingest')
+def traffic_ingest():
+    if not request.is_secure or not request.local_mac:abort(403)
+    if not wechat.mobile.origin:abort(404)
+    return wechat.mobile.traffic.ingest()
 
 @app.get('/traffic/data')
 def traffic_data():

@@ -13,7 +13,7 @@
 
 ## 访问简报
 
-在内网管理员页面打开「访问简报」，或者在已获超级管理员权限的手机上切换到同名标签。启用 mobile.origin 后，系统统计该域名抵达手机服务的 HTTP 请求。内网、旧域名、边缘缓存命中和仅在 Cloudflare 处拦截的请求不计入。成功读取简报的轮询也不计入。微信授权页保留原有操作审计。
+只有已配置的免密管理电脑和获批的手机超级管理员可以查看「访问简报」。仅凭内网密码登录或仅有设备权限均无法读取。启用 mobile.origin 后，「终端管理平台」统计该域名抵达手机服务的 HTTP 请求。内网、旧域名、边缘缓存命中和仅在 Cloudflare 处拦截的请求不计入该标签。成功读取简报的轮询也不计入。微信授权页保留原有操作审计。
 
 - 「页面访问」统计控制首页成功的 GET 请求和授权用户进入电源控制、软件控制、访问简报时的首次成功数据请求。一次打开可同时计入首页和电源控制。重复点击当前标签、自动轮询和缩略图不计为页面访问。旧日志仅补计首页，标签统计从使用新版页面开始。
 - 选中页面后可切换浏览器、国家或地区、来源 IP。首页还提供来源域名，仅读取 Referer 的域名，缺失时标为「直接或未提供」。浏览器按 User-Agent 分类，不保存原始标识或完整来路网址。来源信息可能缺失或被伪造，仅用于统计。展开「请求路径排行」可查看包含轮询的接口请求量、去重 IP 数及错误数。
@@ -21,6 +21,15 @@
 - 可切换近 1 小时、24 小时、7 天。摘要约每 10 秒更新，日志每 3 秒读取最新 100 条。暂停后可查看旧内容，点击「跳到最新」恢复跟随。来源按地址去重，不能据此推断人数。需复核项目包括异常路径、拒绝、限流和服务错误。结合操作审计和边缘日志判断原因。
 - 对未识别的请求，访问简报的实时日志及主要来源显示完整 IPv4 或 IPv6，沿用 7 天和约 20 万条的留存上限。已识别的请求保留备注名和网段。升级前仅存网段的记录不补写 IP。通过本机回环代理接入时信任代理传来的 CF-Connecting-IP 和 CF-IPCountry，需确保代理覆盖访客提供的同名头。成功识别已审批的浏览器后记录其备注名。请求路径仅保留预设类别，不写入查询参数、Cookie、请求正文和响应内容。
 - 服务状态目录下的 traffic.sqlite 独立保存近 7 天、约 20 万条以内的记录，按写入和查询触发清理。可选的 edge-brief.json 用于导入与当前域名匹配的历史统计快照，单独展示，不参与实时计数。请限制状态目录的访问权限，不要把运行数据放入仓库。
+
+### 可选接入 Mac mini 网站
+
+「Mac mini 网站」单独统计 Nginx 主访问日志中的 HTTP 和 HTTPS 请求，日志库为状态目录下的 `mac-web/traffic.sqlite`。两个站点分别保留近 7 天、约 20 万条记录。成功 GET 的页面按栏目汇总，其余请求可在路径排行和实时日志中查看。这里只接入配置的 access.log，不读取错误日志或其他服务的私有日志。
+
+1. 服务器需启用手机入口并配置受信任管理电脑。将独立生成的 32 字节随机值以 64 位小写十六进制写入 WOL_CONFIG 下的 `web-log.token`，仅供服务用户和管理员读取。重启服务。导入接口只接受经管理电脑地址和网卡校验的 HTTPS 请求，并核对写入令牌。手机端没有导入接口。
+2. 将 `web_log.py` 复制到 Mac 用户的独立私有目录。旁边创建权限 0600 的 `sender.json`，字段包括 `log`（Nginx 主日志绝对路径）、`origin`（内网 HTTPS 源站，含端口，无尾斜杠）、`ca`（可信根证书文件）、`site`（网站主机名）和 `token`（同一写入令牌）。配置、令牌、证书、游标、日志均不得提交。确认 Nginx 仅信任可信反向代理提供的访客 IP。
+3. 使用支持证书链约束的 Python 3 和 OpenSSL，以登录用户的 LaunchAgent 启动 `python3 -IBu /绝对路径/web_log.py`，配置 RunAtLoad、KeepAlive 和失败重试间隔。首轮读取当前日志中近 7 天的记录，后续约每 2 秒检查追加内容。每批确认后保存游标，重试时按文件、偏移和行摘要去重。日志轮转时会重新打开文件，离线期间已轮转归档的旧文件不会自动补读。
+4. 只上传归类后的请求，不传原始请求行、路径参数、完整文件名或原始浏览器标识。兼容 Nginx combined 格式及末尾带 rt 秒数的扩展格式。日志没有耗时的请求显示为横线。页面按 `web_log.py` 的固定分类统计。停用时先移除 LaunchAgent，再移除服务端令牌并重启服务。
 
 ## 设备卡片（客户端 1.5.0 起）
 
@@ -144,7 +153,7 @@ HTTPS 监听器使用独立的握手线程池，最多同时处理 12 个握手�
 
 可在配置目录 WOL_CONFIG 中放入 brand.json，使用 title、owner、email 字段分别设置平台名称、版权方和联系邮箱。同目录可放入小尺寸 PNG 校徽 school.png，重启服务后内网和手机端同步生效。站点资料仅保留在部署环境。
 
-- 创建无登录权限的 wolpanel 系统用户和组。将 panel.py、tls_queue.py、traffic.py、traffic.html、cards.py、device_card.html、rollout.py、walls.py、wechat_bridge.py、wechat.html、mobile.py、mobile.html、software.py、software.html、index.html、mac_list.txt、ClassPowerSetup.exe、release.json、release.pub 部署到 /opt/wolpanel/。程序文件仅管理员可写。
+- 创建无登录权限的 wolpanel 系统用户和组。将 panel.py、tls_queue.py、traffic.py、traffic.html、web_log.py、cards.py、device_card.html、rollout.py、walls.py、wechat_bridge.py、wechat.html、mobile.py、mobile.html、software.py、software.html、index.html、mac_list.txt、ClassPowerSetup.exe、release.json、release.pub 部署到 /opt/wolpanel/。程序文件仅管理员可写。
 - 将 deploy/ 下三个 systemd 单元复制到 /etc/systemd/system/。默认使用 /usr/bin/python3，若使用虚拟环境请修改 ExecStart，确保服务账户可访问依赖。
 - 执行以下命令。服务状态、分组变更、壁纸和下发记录保存在 /var/lib/wolpanel/，升级前请备份。
 

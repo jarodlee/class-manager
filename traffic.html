@@ -6,6 +6,9 @@
 #tr small,#tr .sub{font-size:12px;color:var(--sub);overflow-wrap:anywhere}
 #tr .flex,#tr .tools{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap}
 #tr .tools{gap:6px}
+#tr #trSites{display:flex;gap:4px;padding:4px;background:#e4ebf5;border-radius:13px;margin-top:14px}
+#tr #trSites button{flex:1;border:none;background:transparent;color:#425e79;font-weight:600;min-width:0}
+#tr #trSites [aria-pressed=true]{background:white;color:#145cb4;box-shadow:0 1px 4px #20365619}
 #tr .panel,#tr .metrics{background:#fff;border:1px solid var(--border);border-radius:15px;padding:18px;margin-top:12px;min-width:0}
 #tr .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:0;overflow:hidden}
 #tr .metric{padding:15px 18px;border-left:1px solid #e6edf3}#tr .metric:first-child{border-left:0}
@@ -71,13 +74,17 @@
   <div><h2>访问简报</h2><div id="trSite" class="sub">正在连接源站…</div></div>
   <div class="tools"><select id="trRange" aria-label="统计范围"><option value="1h">近 1 小时</option><option value="24h" selected>近 24 小时</option><option value="7d">近 7 天</option></select><button id="trReload">刷新</button></div>
  </div>
+ <div id="trSites" role="group" aria-label="选择日志来源" hidden>
+  <button type="button" data-site="panel" aria-pressed="true">终端管理平台</button>
+  <button type="button" data-site="web" aria-pressed="false">Mac mini 网站</button>
+ </div>
  <div id="trErr" role="alert"></div>
  <div class="metrics" id="trMetrics"></div>
  <div class="cols reach">
   <div class="panel">
    <div class="flex"><h3>页面访问</h3><small>选择页面查看来源</small></div>
    <div id="trPages" class="ranks"></div>
-   <p class="sub">首页按成功加载计，标签按进入次数计，不含自动轮询和缩略图。首页和标签分开计数，IP 数按页去重。</p>
+   <p class="sub" id="trPageHint"></p>
   </div>
   <div class="panel">
    <div class="flex"><h3 id="trOriginTitle">访问来源</h3><select id="trDimension" aria-label="来源分类"></select></div>
@@ -138,7 +145,8 @@
    readout.textContent=series.some(r=>r[1])?'峰值 '+report(series.find(r=>r[1]===peak)):'此时段暂无访问';
    host.replaceChildren(bars,axis,readout)
  }
- const labels={home:'控制首页',power:'电源控制',software:'软件控制',traffic:'访问简报'};
+ const panelPages={home:'控制首页',power:'电源控制',software:'软件控制',traffic:'访问简报'};
+ let site='panel',labels=panelPages;
  const dimensions={referrer:'来源域名',browser:'浏览器',country:'国家或地区',addresses:'来源 IP'};
  const regions=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(['zh-CN'],{type:'region'}):null;
  let chosen='home',pages={},entering=false;
@@ -166,6 +174,8 @@
    if(rest)host.append(rank('其余来源',rest,(100*rest/stats.hits).toFixed(1)+'%',stats.hits));
    if(!rows.length)host.append(node('p','所选时段没有该页面的访问记录','empty'));
    $('OriginHint').textContent=({referrer:'仅首页记录来访域名。微信等应用可能不提供来源。',browser:'按浏览器上报的标识归类，微信内打开单独统计。',country:'按代理提供的国家或地区代码统计，缺失时不推测位置。',addresses:'按 IP 去重，未署名请求显示完整 IP。'})[key]
+   if(site==='web'&&key==='referrer')$('OriginHint').textContent='按来源域名统计，不保存完整来路网址。';
+   if(site==='web'&&key==='country')$('OriginHint').textContent='按网站记录的 IP 区分本机、内网和外网。反向代理可能影响分类。';
  }
  $('Dimension').onchange=breakdown;
  function selectPage(page){
@@ -175,7 +185,7 @@
    if(select.dataset.page!==page||!select.options.length){
      select.dataset.page=page;select.replaceChildren();
      for(const [k,title] of Object.entries(dimensions)){
-       if(k!=='referrer'||page==='home')select.append(new Option(title,k))
+       if(k!=='referrer'||page==='home'||site==='web')select.append(new Option(site==='web'&&k==='country'?'网络范围':title,k))
      }
      if(Array.from(select.options).some(o=>o.value===previous))select.value=previous;
      else if(page==='home'&&pages.home&&!pages.home.referrer.some(r=>r.label))select.value='country';
@@ -184,6 +194,11 @@
  }
  function reach(s){
    pages=s.pages||{};
+   if(site==='web'){
+     labels=Object.fromEntries(Object.keys(pages).sort((a,b)=>pages[b].hits-pages[a].hits).map(k=>[k,labels[k]||k]));
+     if(!Object.keys(labels).length)labels={home:'网站首页'};
+     if(!labels[chosen])chosen=Object.keys(labels)[0]
+   }
    const peak=Math.max(1,...Object.values(pages).map(r=>r.hits));
    for(const [key,label] of Object.entries(labels)){
      const stats=pages[key],row=rank(label,stats?.hits||0,num(stats?.sources||0)+' IP',peak,true);
@@ -199,7 +214,10 @@
  function summary(m){
    const s=m.summary,key=range.value+'-'+s.stamp;
    if(lastSummary===key)return;lastSummary=key;
-   $('Site').textContent=m.site+' · 源站 · 北京时间';
+   $('Sites').hidden=!m.webEnabled;
+   $('Site').textContent=site==='web'?'Nginx · 80 / 443 · '+(m.lastSync?'上次同步 '+date(m.lastSync)+(m.now-m.lastSync>150?' · 同步延迟':''):'等待同步'):m.site+' · 源站 · 北京时间';
+   labels=m.pageNames||panelPages;
+   $('PageHint').textContent=site==='web'?'按网站栏目统计成功的页面请求，静态资源和接口仅计入请求总量。':'首页按成功加载计，标签按进入次数计，不含自动轮询和缩略图。首页和标签分开计数，IP 数按页去重。';
    $('Metrics').replaceChildren();
    for(const [name,value,hint,warn] of [
     ['请求总量',s.requests,'含轮询 '+num(s.polls)+' 次'],
@@ -255,7 +273,7 @@
      if(r.reason)title.append(node('span',r.reason,'why'));
      line.append(node('time',date(r.stamp)),node('b',String(r.status),r.status>=500?'danger':r.status>=400?'bad':''),
        title,node('span',r.ip?[r.country,r.tag?'#'+r.tag:''].filter(Boolean).join(' '):source(r),'addr'),
-       node('span',r.actor||r.ip||(r.tag?'旧记录 · 仅网段':'未提供 IP'),r.ip?'visitor':''),node('span',r.ms+' ms','ms'));frag.append(line)
+       node('span',r.actor||r.ip||(r.tag?'旧记录 · 仅网段':'未提供 IP'),r.ip?'visitor':''),node('span',r.ms==null?'—':r.ms+' ms','ms'));frag.append(line)
    }
    if(!m.rows.length)frag.append(node('div','当前筛选下暂无请求','empty'));
    log.replaceChildren(frag);
@@ -270,7 +288,7 @@
    $('Pause').textContent=paused?'继续':'暂停'
  }
  function clear(){
-   pages={};chosen='home';
+   pages={};chosen='home';$('PageHint').textContent='';
    for(const id of ['Metrics','Chart','Status','Sources','History','Log','Info','Meta','Site','Pages','Dimension','Breakdown','PathList','OriginTitle','OriginHint'])$(id).replaceChildren();
    $('Edge').hidden=true;lastLog=lastSummary='';following=true;paused=false
  }
@@ -279,13 +297,13 @@
    busy=true;const generation=epoch,controller=new AbortController();
    const deadline=setTimeout(()=>controller.abort(),8500);
    try{
-     const args={window:range.value,filter:filter.value};
+     const args={window:range.value,filter:filter.value,site};
      if(phone&&entering){args.entered=true;entering=false}
      const r=await fetch(phone?'/control':'/traffic/data?'+new URLSearchParams(args),{
        cache:'no-store',signal:controller.signal,...(phone?{method:'POST',headers:{'Content-Type':'application/json','X-Control':'1'},body:JSON.stringify({op:'traffic',...args})}:{})});
      if(generation!==epoch)return;
      if(r.status===401||r.status===403){clear();if(phone)window.softwareRole(false);else location.reload();return}
-     if(r.status===404){clear();$('Err').textContent='尚未配置移动端入口。';return}
+     if(r.status===404){clear();$('Err').textContent=site==='web'?'未接入本机网站日志。':'尚未配置移动端入口。';return}
      if(!r.ok)throw Error();
      const m=await r.json();if(generation!==epoch)return;
      summary(m);stream(m);live();$('Err').textContent=''
@@ -294,6 +312,12 @@
    }finally{clearTimeout(deadline);if(generation===epoch)busy=false}
  }
  function reload(){epoch++;busy=false;following=true;paused=false;lastLog=lastSummary='';load()}
+ for(const button of $('Sites').children)button.onclick=()=>{
+   if(site===button.dataset.site)return;
+   site=button.dataset.site;
+   for(const b of $('Sites').children)b.setAttribute('aria-pressed',String(b===button));
+   clear();$('Site').textContent='正在加载…';reload()
+ };
  log.onscroll=()=>{following=log.scrollTop+log.clientHeight>=log.scrollHeight-12;live()};
  $('Pause').onclick=()=>{paused=!paused;if(!paused){following=true;lastLog='';load()}live()};
  $('Follow').onclick=()=>{log.scrollTop=log.scrollHeight;reload()};

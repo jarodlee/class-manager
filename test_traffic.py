@@ -32,6 +32,51 @@ with tempfile.TemporaryDirectory() as tmp:
         return admin.get('/traffic/data'+query,**opts)
     assert admin.get('/traffic',base_url=tls).location=='/login'
     assert admin.get('/traffic/data',base_url=tls).status_code==401
+    other=p.app.test_client()
+    with other.session_transaction(base_url=tls) as s:s['auth']=True
+    assert other.get('/traffic',base_url=tls).status_code==403
+    assert other.get('/traffic/data?site=web',base_url=tls).status_code==403
+    assert 'href="/traffic"' not in other.get('/',base_url=tls).text
+    assert read('?site=web').status_code==404
+    assert read('?site=bad').status_code==400
+    import web_log,secrets
+    token=secrets.token_hex(32)
+    (root/'web-log.token').write_text(token)
+    log.enable_web(root/'web-log.token')
+    def ingest(events,secret=token):
+        return admin.post('/traffic/ingest',base_url=tls,json=events,
+                          headers={'Origin':tls,'X-Panel':'1','X-Web-Log':secret},
+                          environ_base={'REMOTE_ADDR':p.macip}).status_code
+    assert ingest([],secret='wrong')==403
+    assert admin.post('/traffic/ingest',json=[],**opts).status_code==403
+    stamp=time.strftime('%d/%b/%Y:%H:%M:%S +0000',time.gmtime())
+    line=f'203.0.113.23 - - [{stamp}] "GET /blog/PRIVATE.html?q=PRIVATE HTTP/2" 200 39 "https://example.org/PRIVATE" "Firefox/20 PRIVATE" rt=0.019'
+    file=root/'access.log'
+    cursor=root/'offset.json'
+    file.write_text(line+'\n'+line)
+    sent=[]
+    cfg=dict(log=str(file),site='example.invalid')
+    def send(cfg,events):
+        sent.extend(events)
+        assert ingest(events)==204
+    web_log.follow(cfg,cursor,send,once=True)
+    assert len(sent)==1 and 'PRIVATE' not in str(sent)
+    assert ingest(sent)==204 and ingest([['malformed']])==400
+    with file.open('a') as f:f.write('\n')
+    web_log.follow(cfg,cursor,send,once=True)
+    assert len(sent)==2
+    file.rename(root/'old')
+    file.write_text(line.replace('200 39','404 39')+'\n')
+    web_log.follow(cfg,cursor,send,once=True)
+    assert len(sent)==3
+    web=read('?site=web').json
+    assert web['summary']['requests']==3 and web['summary']['pages']['blog']['hits']==2
+    assert web['summary']['pages']['blog']['referrer']==[dict(label='example.org',hits=2)]
+    assert web['rows'][0]['ms']==19 and web['lastSync'] and 'PRIVATE' not in str(web)
+    assert read('?site=web&filter=errors').json['rows'][0]['status']==404
+    assert '203.0.113.23' not in read().text
+    log.cached.clear()
+    print('PASS: independent Nginx reports, local superadmin, upload token, rotation, replay, sanitization')
     assert '实时访问日志' in admin.get('/traffic',**opts).text
     assert phone.get('/',base_url='https://old.example.org',headers=headers).status_code==302
     assert phone.get('/',base_url=origin,headers=headers).status_code==200
@@ -60,6 +105,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert any(r['reason']=='疑似探测' for r in read('?filter=review').json['rows'])
     assert len(read('?window=7d').json['summary']['series'])==28
     assert read('?filter=bad').status_code==400
+    assert phone.post('/traffic/ingest',base_url=origin,headers=headers,json=[]).status_code==404
     code=call('apply',name='PRIVATE').json['code']
     def grant(enabled):
         revision=re.search('data-revision="([a-f0-9]+)"',admin.get('/wechat',**opts).text)[1]
@@ -68,7 +114,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert call('traffic').status_code==403
     grant(False)
     assert call('traffic',superadmin=True).status_code==403
+    assert call('traffic',site='web',superadmin=True).status_code==403
     grant(True)
+    assert call('traffic',site='web').json['summary']['requests']==3
     headers['CF-Connecting-IP']='2001:db8:2::42'
     assert call('view').status_code==200
     before=read().json['rows']

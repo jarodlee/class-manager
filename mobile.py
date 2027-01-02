@@ -32,6 +32,7 @@ class Mobile:
         self.origin = origin
         self.identity = 'browser@' + origin
         self.traffic = Traffic(bridge.panel.enrollment.parent, origin)
+        self.traffic.enable_web(bridge.config.with_name('web-log.token'))
         self.template = Path(__file__).with_name('mobile.html').read_text().replace(
             '<!--software-->', Path(__file__).with_name('software.html').read_text()).replace(
             '<!--device-card-->', Path(__file__).with_name('device_card.html').read_text()).replace(
