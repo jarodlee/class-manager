@@ -46,6 +46,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert data['summary']['requests']==8 and data['summary']['polls']==1
     assert data['summary']['denied']==1 and data['summary']['sources']==1
     assert data['summary']['review']==6
+    assert data['summary']['pages']['home']['hits']==1
+    assert data['summary']['pages']['home']['referrer']==[dict(label='直接或未提供',hits=1)]
+    assert len(read('?filter=pages').json['rows'])==1
+    assert any(r['route']=='/.env' and r['errors']==1 for r in data['summary']['paths'])
     assert sum(x[1] for x in data['summary']['series'])==8
     assert all(r['masked']=='203.0.113.*' and r['country']=='CN' for r in data['rows'])
     assert 'PRIVATE' not in read().text
@@ -78,8 +82,37 @@ with tempfile.TemporaryDirectory() as tmp:
     phone.get('/',base_url=origin,headers={**headers,'CF-Connecting-IP':'invalid'})
     assert read().json['rows'][-1]['ip']==''
     assert call('traffic',window=[]).status_code==400
+    headers.update({'User-Agent':'Chrome/115 MicroMessenger/8 PRIVATE',
+                    'Referer':'https://News.Example.org:444/PRIVATE?q=PRIVATE#PRIVATE'})
+    assert phone.get('/?PRIVATE',base_url=origin,headers=headers).status_code==200
+    assert phone.head('/',base_url=origin,headers=headers).status_code==200
+    assert call('view',entered=True).status_code==200
+    assert call('view',entered=False).status_code==200
+    assert call('software',command='state',entered=True).status_code==200
+    assert call('software',command='state').status_code==200
+    assert call('traffic',entered=True).status_code==200
+    assert call('traffic').status_code==200
+    assert call('traffic',entered=True,window='invalid').status_code==400
+    assert call('view',entered='true').status_code==200
+    log.cached.clear()
+    page_data=read('?filter=pages').json
+    pages=page_data['summary']['pages']
+    assert {k:v['hits'] for k,v in pages.items()}==dict(home=4,power=1,software=1,traffic=1)
+    assert pages['home']['sources']==2 and len(page_data['rows'])==7
+    assert dict(label='news.example.org',hits=1) in pages['home']['referrer']
+    assert pages['power']['browser']==[dict(label='微信',hits=1)]
+    assert pages['software']['country']==[dict(label='CN',hits=1)]
+    assert not pages['traffic']['addresses'][0]['ip'] and 'referrer' not in pages['traffic']
+    assert 'PRIVATE' not in read().text
+    assert traffic.referring_site(origin+'/secret',log.site)=='站内跳转'
+    for value in ('https://user:PRIVATE@example.org/','https://[','file:///PRIVATE','http://192.0.2.1'):
+        assert traffic.referring_site(value,log.site)=='其他或无效来源'
+    with closing(log.connect()) as db:
+        assert all('PRIVATE' not in str(tuple(r)) for r in db.execute('SELECT * FROM events'))
     grant(False)
-    assert call('traffic').status_code==403
+    assert call('traffic',entered=True).status_code==403
+    assert len(read('?filter=pages').json['rows'])==7
+    print('PASS: page views, authenticated tab changes, polling exclusion, sanitized source dimensions')
     # A non-proxy peer must not be able to choose the logged IP.
     phone.get('/',base_url=origin,headers=headers,environ_base={'REMOTE_ADDR':'198.51.100.11'})
     assert read().json['rows'][-1]['ip']=='198.51.100.11'
@@ -91,7 +124,14 @@ with tempfile.TemporaryDirectory() as tmp:
         assert call('view').status_code==200 and log.dropped==1
     with closing(log.connect()) as db, db:
         db.execute('ALTER TABLE events DROP COLUMN visitor_ip')
+        db.execute('DROP INDEX traffic_pages')
+        for field in ('page','referrer','browser'):
+            db.execute('ALTER TABLE events DROP COLUMN '+field)
     restored=traffic.Traffic(root, origin)
+    with closing(restored.connect()) as db:
+        pages=restored.summarize(db,'24h',int(time.time()))['pages']
+        assert set(pages)=={'home'} and pages['home']['hits']==5
+        assert pages['home']['referrer']==[dict(label='',hits=5)]
     assert all(not r['ip'] for r in read().json['rows'])
     assert restored.salt==log.salt
     with closing(log.connect()) as db, db:

@@ -19,8 +19,19 @@ m=dict(state='ready',superadmin=True,rights=['status','wake','restart','shutdown
 software=dict(scope='students',canConfigure=False,updates=None,revision='sample',total=0,failed=[],
               apps=[dict(id='paint',name='画图')],rows=[dict(key=d['key'],name=d['name'],group='students',
               ready=True,connected=True,status='桌面在线') for d in rows[:2]])
+entries=[]
+report=dict(site='classroom.example.invalid',since=1234567890,rows=[],summary=dict(
+ stamp=1234567990,requests=9,polls=2,sources=2,review=0,denied=0,faults=0,clientErrors=0,redirects=0,
+ series=[[1234567890,4,0],[1234567950,5,0]],top=[],paths=[dict(route='/control',method='POST',hits=6,sources=1,errors=0)],
+ pages=dict(home=dict(hits=3,sources=2,latest=1234567990,referrer=[dict(label='example.org',hits=3)]),
+            power=dict(hits=2,sources=1,latest=1234567990,browser=[dict(label='微信',hits=2)],addresses=[dict(masked='203.0.113.*',hits=2)]))))
 def mock(rt):
  if rt.request.url.endswith('/control'):
+  data=rt.request.post_data_json
+  if data.get('entered'):entries.append(data['op'])
+  if data['op']=='traffic':
+   assert data['window'] in ('1h','24h','7d') and data['filter'] in ('all','pages')
+   return rt.fulfill(json=report)
   if rt.request.post_data_json['op']=='software':
    assert rt.request.post_data_json['command']=='state'
    return rt.fulfill(json=software)
@@ -40,6 +51,26 @@ with sync_playwright() as pw:
   names=p.locator('article h2').all_text_contents()
   assert names==expected,(status,names,expected)
  def refresh():p.evaluate('refresh()')
+ assert entries==['view']
+ p.click('#trafficTab');p.wait_for_selector('#trPages button')
+ assert 'example.org' in p.inner_text('#trBreakdown')
+ p.click('#trPages [data-page=power]')
+ assert '微信' in p.inner_text('#trBreakdown')
+ p.select_option('#trDimension','addresses')
+ assert '203.0.113.*' in p.inner_text('#trBreakdown')
+ p.click('#trPages [data-page=software]')
+ assert '没有' in p.inner_text('#trBreakdown')
+ p.click('#trafficTab');p.select_option('#trRange','7d');p.select_option('#trFilter','pages')
+ p.get_by_text('请求路径排行',exact=False).click()
+ assert 'POST /control' in p.inner_text('#trPathList')
+ for w in (320,393,430,1100):
+  p.set_viewport_size(dict(width=w,height=900))
+  assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),w
+ p.click('#softTab');p.wait_for_selector('[data-app=paint]')
+ p.click('#softTab');p.click('#powerTab');p.wait_for_selector('#rows article')
+ refresh()
+ assert entries==['view','traffic','software','view'],entries
+ print('PASS: page sources, filters and tab transitions without duplicate entries')
  p.locator('#groups button').nth(1).click()
  for status,expected in [('live',['A1','C3','A2','A3']),('ready',['A1','C3','A3']),('off',['B1','A4']),('network',['A2']),('busy',['A3']),('missing',['B1']),('current',['A1']),('updating',['A3']),('waiting',['A4']),('upgrade',['C3','A2','A4']),('issue',['C3'])]:
   check(status,expected)

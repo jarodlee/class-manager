@@ -291,11 +291,13 @@ function display(){
  if(!warning)set('sresult',state.total?'上次操作 · 成功 '+state.done+' / '+state.total+'，等待 '+state.pending+'，失败 '+state.failed.length:'');
  if(!warning)say(state.failed.length?state.failed.join('\n'):total?'':'暂无可控制的桌面。请检查客户端版本和在线状态。',state.failed.length>0);
 }
+let entering=false;
 async function refresh(){
  if(!active||loading||document.hidden)return;
  const token=epoch;loading=true;
+ const entered=entering;entering=false;
  try{
-  const r=await request({command:'state',focus:selector.value});
+  const r=await request({command:'state',focus:selector.value,entered});
   if(active&&token===epoch){state=r;pollAt=Date.now();display()}
  }catch(e){if(token===epoch){pollAt=0;drawUpdate();say(e.message,true)}}
  finally{loading=false}
@@ -353,11 +355,12 @@ root.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>send('volume',b.d
 if(phone){
  let reports=false,role='';
  const change=tab=>{
-  if(!role||get(tab).hidden)return;
+  if(!role||get(tab).hidden||get(tab).getAttribute('aria-pressed')==='true')return;
   disarm();epoch++;active=tab==='softTab';reports=tab==='trafficTab';
   root.hidden=!active;get('ready').hidden=active||reports;
   for(const id of ['powerTab','softTab','trafficTab'])get(id).setAttribute('aria-pressed',String(id===tab));
-  window.toggleTraffic(reports);if(active)refresh()
+  entering=active;window.toggleTraffic(reports);
+  if(active)refresh();else if(!reports)window.refreshPower()
  };
  for(const id of ['powerTab','softTab','trafficTab'])get(id).onclick=()=>change(id);
  window.softwareRole=(allowed,admin=false,scope='')=>{

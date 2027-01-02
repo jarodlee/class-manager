@@ -285,11 +285,11 @@ function render(m){
   draw()
 }
 function failure(e){show(e instanceof TypeError||e.name==='AbortError'?'网络异常，操作结果未知，请刷新核对。':e.message)}
-async function refresh(){
+async function refresh(entered=false){
   if(locked||!$('mask').hidden)return;
   const id=++generation;
   try{
-    const m=await api('view');if(id!==generation)return;
+    const m=await api('view',{entered:entered===true||model?.state!=='ready'});if(id!==generation)return;
     if(Date.now()>notice)show('');render(m)
   }catch(e){if(id===generation){failure(e);if(editor.open)editor.close();window.clearDeviceCards();$('ready').hidden=true;window.softwareRole(false)}}
 }
@@ -299,7 +299,7 @@ async function run(fn){
 }
 $('apply').onsubmit=e=>{e.preventDefault();run(async()=>{
   const name=$('name').value.trim();if(!name)return show('请输入姓名');
-  const m=await api('apply',{name});const check=await api('view');
+  const m=await api('apply',{name});const check=await api('view',{entered:true});
   if(check.state==='new')return show('请允许浏览器保存 Cookie 后重新申请。');
   $('name').value='';render(check)
 })};
@@ -328,6 +328,7 @@ $('refresh').onclick=()=>{notice=0;refresh();window.reloadSoftware();window.refr
 statusSelect.onchange=draw;
 $('resetFilter').onclick=()=>{resetFilters();draw()};
 document.onvisibilitychange=()=>{if(!document.hidden)refresh()};
+window.refreshPower=()=>refresh(true);
 window.addEventListener('pageshow',e=>{if(e.persisted){closeBox();refresh()}});
 refresh();setInterval(()=>{if(!document.hidden&&model?.state!=='new')refresh()},6000);
 </script></body></html>

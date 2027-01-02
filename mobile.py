@@ -141,6 +141,14 @@ class Mobile:
                 if op != 'view':
                     abort(403)
                 return jsonify(state='pending', code=row['code'], name=row['name'])
+            # Count the first successful data request on entry, never a timer refresh.
+            if data.get('entered') is True:
+                if op=='view':
+                    g.traffic_page='power'
+                elif op=='software' and data.get('command')=='state':
+                    g.traffic_page='software'
+                elif op=='traffic' and self.is_admin(row):
+                    g.traffic_page='traffic'
             if op != 'traffic':
                 return self.authorized(db, row, data)
             if not self.is_admin(row):

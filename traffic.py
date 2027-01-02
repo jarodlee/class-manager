@@ -18,6 +18,7 @@ LIMIT = 200000
 WEEK = 7 * 86400
 WINDOWS = {'1h': (3600, 300), '24h': (86400, 3600), '7d': (WEEK, 21600)}
 FILTERS = {'all': '', 'important': " AND kind!='poll'", 'review': " AND kind='review'",
+           'pages': " AND page!=''",
            'errors': ' AND status >= 400'}
 OPS = {'view':'状态轮询', 'apply':'申请授权', 'leave':'解除绑定', 'prepare':'请求确认',
        'cancel':'取消操作', 'confirm':'确认操作', 'shot':'单次截图', 'shotPlan':'截图预览',
@@ -48,6 +49,31 @@ def label(data):
     if op == 'software':
         return COMMANDS.get(str(data.get('command')), '软件请求')
     return OPS.get(str(op), '未知操作')
+
+
+def referring_site(value, site):
+    """Store a DNS host only, never credentials, IP literals, paths or parameters."""
+    if not value:
+        return '直接或未提供'
+    try:
+        url = urlsplit(value)
+        host = (url.hostname or '').rstrip('.')
+        if (url.scheme not in ('http','https') or len(host)>253 or url.username is not None
+                or not re.fullmatch(r'(?:[a-z0-9][a-z0-9-]{0,62}\.)+[a-z][a-z0-9-]{0,62}',host)):
+            return '其他或无效来源'
+        return '站内跳转' if host==site else host
+    except ValueError:
+        return '其他或无效来源'
+
+
+def browser(value):
+    ua = value.lower()
+    for key, title in (('micromessenger','微信'),('qqbrowser','QQ 浏览器'),('edg/','Edge'),
+                       ('edgios/','Edge'),('edga/','Edge'),('firefox/','Firefox'),('fxios/','Firefox'),
+                       ('chrome/','Chrome 系'),('crios/','Chrome 系'),('safari/','Safari')):
+        if key in ua:
+            return title
+    return '其他或未知'
 
 
 def source():
@@ -102,8 +128,14 @@ class Traffic:
                 CREATE INDEX IF NOT EXISTS traffic_time ON events(site,stamp);
             """)
             # Old records have only masks and a source tag. Never guess a historical IP.
-            if 'visitor_ip' not in {row['name'] for row in db.execute('PRAGMA table_info(events)')}:
-                db.execute("ALTER TABLE events ADD COLUMN visitor_ip TEXT NOT NULL DEFAULT ''")
+            columns = {row['name'] for row in db.execute('PRAGMA table_info(events)')}
+            db.execute('BEGIN IMMEDIATE')
+            for field in ('visitor_ip','page','referrer','browser'):
+                if field not in columns:
+                    db.execute(f"ALTER TABLE events ADD COLUMN {field} TEXT NOT NULL DEFAULT ''")
+            if 'page' not in columns:
+                db.execute("UPDATE events SET page='home' WHERE method='GET' AND route='/' AND status=200")
+            db.execute("CREATE INDEX IF NOT EXISTS traffic_pages ON events(site,stamp) WHERE page!=''")
             db.execute('INSERT OR IGNORE INTO meta VALUES (?,?,?)',
                        (self.site, int(time.time()), secrets.token_bytes(32)))
             self.since, self.salt = db.execute('SELECT since,salt FROM meta WHERE site=?', (self.site,)).fetchone()
@@ -124,7 +156,8 @@ class Traffic:
             g.traffic_start = time.monotonic()
 
     def record(self, response):
-        if not hasattr(g, 'traffic_start') or (getattr(g,'reading_report',False) and response.status_code == 200):
+        if not hasattr(g, 'traffic_start') or (getattr(g,'reading_report',False)
+                and response.status_code == 200 and not getattr(g,'traffic_page','')):
             return response
         try:
             self.write(response.status_code)
@@ -149,14 +182,24 @@ class Traffic:
         elif request.path == '/control' and status == 400:
             reason = '无效请求'
         kind = 'review' if reason else 'normal'
-        if not reason and status == 200 and op in ('状态轮询','软件轮询'):
+        page = getattr(g,'traffic_page','') if status==200 else ''
+        referrer = ''
+        if method=='GET' and route=='/' and status==200:
+            page='home'
+            referrer=referring_site(request.headers.get('Referer',''),self.site)
+        client = browser(request.headers.get('User-Agent','')) if page else ''
+        if page:
+            op = {'home':'控制首页','power':'电源控制','software':'软件控制','traffic':'访问简报'}[page]
+        elif not reason and status == 200 and op in ('状态轮询','软件轮询'):
             kind = 'poll'
         ip, masked, country = source()
         tag = hmac.new(self.salt, ip.encode(), hashlib.sha256).hexdigest()[:16] if ip else ''
         with closing(self.connect()) as db, db:
             inserted = db.execute('''INSERT INTO events(site,stamp,method,route,operation,status,ms,kind,reason,
-                          masked,source,country,actor,visitor_ip) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-                       (self.site,now,method,route,op,status,elapsed,kind,reason,masked,tag,country,actor,'' if actor else ip))
+                          masked,source,country,actor,visitor_ip,page,referrer,browser)
+                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                       (self.site,now,method,route,op,status,elapsed,kind,reason,masked,tag,country,actor,
+                        '' if actor else ip,page,referrer,client))
             if now-self.last_clean >= 60 or inserted.lastrowid % 500 == 0:
                 self.clean(db, now)
 
@@ -177,7 +220,24 @@ class Traffic:
         top = [dict(row) for row in db.execute("""SELECT masked,country,max(visitor_ip) AS ip,substr(source,1,5) AS tag,
                     count(*) AS hits,sum(kind='review') AS review"""+clause+
                     " GROUP BY source ORDER BY hits DESC LIMIT 5", params)]
-        return dict(totals, series=series, top=top, stamp=now)
+        paths = [dict(r) for r in db.execute("""SELECT method,route,count(*) AS hits,
+            count(distinct nullif(source,'')) AS sources,sum(status>=400) AS errors"""+clause+
+            " GROUP BY method,route ORDER BY hits DESC,route,method LIMIT 10",params)]
+        visits = clause+" AND page!=''"
+        pages = {r['page']:dict(r) for r in db.execute("""SELECT page,count(*) AS hits,
+            count(distinct nullif(source,'')) AS sources,max(stamp) AS latest"""+visits+
+            " GROUP BY page",params)}
+        for page, stats in pages.items():
+            only = visits+' AND page=?'
+            for field in ('country','browser','referrer'):
+                if field=='referrer' and page!='home':
+                    continue
+                stats[field] = [dict(r) for r in db.execute(f"SELECT {field} AS label,count(*) AS hits"+
+                    only+f" GROUP BY {field} ORDER BY hits DESC,label LIMIT 8",(*params,page))]
+            stats['addresses'] = [dict(r) for r in db.execute("""SELECT max(masked) AS masked,
+                max(visitor_ip) AS ip,substr(source,1,5) AS tag,count(*) AS hits"""+only+
+                " GROUP BY source ORDER BY hits DESC,tag LIMIT 8",(*params,page))]
+        return dict(totals, series=series, top=top, paths=paths, pages=pages, stamp=now)
 
     def report(self, args):
         window = args.get('window','24h')
@@ -191,9 +251,11 @@ class Traffic:
                     self.clean(db, now)
             summary = self.cached.get(window)
             if not summary or now-summary['stamp'] >= 10:
+                # Page totals and the corresponding percentages must use the same snapshot.
+                db.execute('BEGIN')
                 summary = self.cached[window] = self.summarize(db, window, now)
             rows = db.execute("""SELECT id,stamp,method,route,operation,status,ms,kind,reason,
-                       masked,visitor_ip AS ip,substr(source,1,5) AS tag,country,actor FROM events
+                       masked,visitor_ip AS ip,substr(source,1,5) AS tag,country,actor,page,referrer,browser FROM events
                        WHERE site=? AND stamp>=?""" + FILTERS[mode] + ' ORDER BY id DESC LIMIT 100',
                        (self.site, now-WINDOWS[window][0]+1)).fetchall()
             return jsonify(site=self.site, since=self.since, now=now, dropped=self.dropped,

@@ -38,6 +38,18 @@
 #tr .entry strong{font-weight:500}#tr .entry .why{display:block;color:#ffca94;font-size:12px}
 #tr .empty{font-size:13px;padding:20px 0;text-align:center}#tr #trErr{color:#ac4217;margin-top:7px}
 #tr .meta{margin-top:8px}
+#tr .reach{grid-template-columns:repeat(2,minmax(0,1fr))}
+#tr .ranks{margin:10px 0}
+#tr .rank{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:4px 12px;text-align:left;padding:10px 8px;width:100%;font-size:14px;border:1px solid transparent;border-radius:9px;overflow-wrap:anywhere}
+#tr button.rank:hover{background:#f4f8fc}
+#tr button.rank[aria-pressed=true]{background:#eef6ff;border-color:#9fc6e9;color:#124c83}
+#tr .rank b,#tr .rank small{white-space:nowrap}
+#tr .track{grid-column:1/-1;height:5px;border-radius:3px;background:#eaf0f4;overflow:hidden}
+#tr .track i{display:block;height:100%;background:#3480c9;border-radius:3px}
+#tr #trBreakdown i{background:#108375}
+#tr .entry .origin{display:block;color:#bad1e6;font-size:12px}
+#tr .reach h3{font-size:16px}
+#tr #trPathList .rank{border-bottom:1px solid #edf1f5;border-radius:0}
 @media(max-width:900px){
  #tr .entry{grid-template-columns:112px 44px 1fr;gap:5px 9px}
  #tr .entry .addr{grid-column:1/3}#tr .entry .visitor{grid-column:1/-1;font-variant-numeric:tabular-nums}#tr .entry .ms{grid-row:1;grid-column:3}
@@ -45,6 +57,7 @@
 }
 @media(max-width:760px){
  #tr .cols{grid-template-columns:100%}#tr .panel{padding:13px}
+ #tr .rank{font-size:13px;gap:5px 8px;padding:9px 5px}
  #tr .metrics{grid-template-columns:1fr 1fr}
  #tr .metric{padding:12px}#tr .metric b{font-size:24px}
  #tr .metric:nth-child(3){border-left:0}#tr .metric:nth-child(n+3){border-top:1px solid #e6edf3}
@@ -60,6 +73,18 @@
  </div>
  <div id="trErr" role="alert"></div>
  <div class="metrics" id="trMetrics"></div>
+ <div class="cols reach">
+  <div class="panel">
+   <div class="flex"><h3>页面访问</h3><small>选择页面查看来源</small></div>
+   <div id="trPages" class="ranks"></div>
+   <p class="sub">首页按成功加载计，标签按进入次数计，不含自动轮询和缩略图。首页和标签分开计数，IP 数按页去重。</p>
+  </div>
+  <div class="panel">
+   <div class="flex"><h3 id="trOriginTitle">访问来源</h3><select id="trDimension" aria-label="来源分类"></select></div>
+   <div id="trBreakdown" class="ranks"></div>
+   <p id="trOriginHint" class="sub"></p>
+  </div>
+ </div>
  <div class="cols">
   <div class="panel">
    <div class="flex"><h3>请求趋势</h3><small><span class="blue">● 全部</span>　<span class="warn">● 需复核</span></small></div>
@@ -68,14 +93,17 @@
   <div class="panel"><h3>响应状态</h3><div id="trStatus"></div></div>
  </div>
  <div class="panel">
-  <div class="flex"><h3>主要来源</h3><small>按请求量排列 · 未署名请求显示完整 IP</small></div>
+  <div class="flex"><h3>主要来源 IP</h3><small>按全部请求量排列 · 未署名请求显示完整 IP</small></div>
   <div id="trSources"></div>
  </div>
+ <details class="panel"><summary>请求路径排行 · 含接口与轮询</summary>
+  <div id="trPathList"></div><p class="sub">按请求量显示前 10 项，错误含 4xx 和 5xx。未知路径合并为 /…。</p>
+ </details>
  <details id="trEdge" class="panel" hidden><summary>Cloudflare 历史快照</summary><div id="trHistory"></div></details>
  <div class="panel">
   <div class="flex"><h3>实时访问日志</h3><span id="trLive" role="status"></span>
    <div class="tools">
-    <select id="trFilter" aria-label="日志筛选"><option value="all">全部请求</option><option value="important">隐藏轮询</option><option value="review">需复核</option><option value="errors">4xx / 5xx</option></select>
+    <select id="trFilter" aria-label="日志筛选"><option value="all">全部请求</option><option value="pages">页面访问</option><option value="important">隐藏轮询</option><option value="review">需复核</option><option value="errors">4xx / 5xx</option></select>
     <button id="trPause">暂停</button><button id="trFollow">跳到最新</button>
    </div>
   </div>
@@ -110,6 +138,64 @@
    readout.textContent=series.some(r=>r[1])?'峰值 '+report(series.find(r=>r[1]===peak)):'此时段暂无访问';
    host.replaceChildren(bars,axis,readout)
  }
+ const labels={home:'控制首页',power:'电源控制',software:'软件控制',traffic:'访问简报'};
+ const dimensions={referrer:'来源域名',browser:'浏览器',country:'国家或地区',addresses:'来源 IP'};
+ const regions=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(['zh-CN'],{type:'region'}):null;
+ let chosen='home',pages={},entering=false;
+ function rank(name,hits,info,base,button=false){
+   const row=node(button?'button':'div','','rank');
+   row.append(node('span',name),node('b',num(hits)+' 次'),node('small',info));
+   if(base){
+     const track=node('div','','track'),bar=node('i');
+     bar.style.width=(100*hits/base)+'%';track.append(bar);row.append(track)
+   }
+   return row
+ }
+ function breakdown(){
+   const key=$('Dimension').value,stats=pages[chosen],host=$('Breakdown');
+   $('OriginTitle').textContent=labels[chosen]+'来源';
+   host.replaceChildren();
+   const rows=stats?.[key]||[];
+   let rest=stats?.hits||0;
+   for(const row of rows){
+     let name=key==='addresses'?source(row):row.label||(key==='country'?'未提供地区':'旧记录 · 未采集');
+     if(key==='country'&&regions&&/^[A-Z]{2}$/.test(name))name=regions.of(name)+' · '+name;
+     host.append(rank(name,row.hits,(100*row.hits/stats.hits).toFixed(1)+'%',stats.hits));
+     rest-=row.hits
+   }
+   if(rest)host.append(rank('其余来源',rest,(100*rest/stats.hits).toFixed(1)+'%',stats.hits));
+   if(!rows.length)host.append(node('p','所选时段没有该页面的访问记录','empty'));
+   $('OriginHint').textContent=({referrer:'仅首页记录来访域名。微信等应用可能不提供来源。',browser:'按浏览器上报的标识归类，微信内打开单独统计。',country:'按代理提供的国家或地区代码统计，缺失时不推测位置。',addresses:'按 IP 去重，未署名请求显示完整 IP。'})[key]
+ }
+ $('Dimension').onchange=breakdown;
+ function selectPage(page){
+   const select=$('Dimension'),previous=select.value;
+   chosen=page;
+   for(const b of $('Pages').children)b.setAttribute('aria-pressed',String(b.dataset.page===page));
+   if(select.dataset.page!==page||!select.options.length){
+     select.dataset.page=page;select.replaceChildren();
+     for(const [k,title] of Object.entries(dimensions)){
+       if(k!=='referrer'||page==='home')select.append(new Option(title,k))
+     }
+     if(Array.from(select.options).some(o=>o.value===previous))select.value=previous;
+     else if(page==='home'&&pages.home&&!pages.home.referrer.some(r=>r.label))select.value='country';
+   }
+   breakdown()
+ }
+ function reach(s){
+   pages=s.pages||{};
+   const peak=Math.max(1,...Object.values(pages).map(r=>r.hits));
+   for(const [key,label] of Object.entries(labels)){
+     const stats=pages[key],row=rank(label,stats?.hits||0,num(stats?.sources||0)+' IP',peak,true);
+     row.type='button';row.dataset.page=key;row.onclick=()=>selectPage(key);
+     if(stats?.latest)row.title='最近访问 '+date(stats.latest);
+     $('Pages').append(row)
+   }
+   selectPage(chosen);
+   $('PathList').replaceChildren();
+   for(const r of s.paths||[])$('PathList').append(rank(r.method+' '+r.route,r.hits,num(r.sources)+' IP · 错误 '+num(r.errors)));
+   if(!s.paths?.length)$('PathList').append(node('p','暂无请求','empty'))
+ }
  function summary(m){
    const s=m.summary,key=range.value+'-'+s.stamp;
    if(lastSummary===key)return;lastSummary=key;
@@ -125,6 +211,9 @@
      card.append(node('em',name),node('b',num(value),warn?'warn':''),node('small',hint));$('Metrics').append(card)
    }
    chart($('Chart'),s.series);
+   const focused=document.activeElement?.dataset?.page;
+   $('Pages').replaceChildren();reach(s);
+   if(focused&&document.activeElement!==$('Dimension'))Array.from($('Pages').children).find(b=>b.dataset.page===focused)?.focus({preventScroll:true});
    const seg=node('div','','seg');$('Status').replaceChildren(seg);
    for(const [label,n,color] of [
      ['2xx 成功',s.requests-s.redirects-s.clientErrors-s.faults,'#108375'],['3xx 跳转',s.redirects,'#4689cb'],
@@ -162,6 +251,7 @@
    for(const r of m.rows){
      const line=node('div','','entry');line.dataset.event=r.id;
      const title=node('strong',r.method+' '+r.route+(r.operation?' · '+r.operation:''));
+     if(r.page&&(r.browser||r.referrer))title.append(node('span',[r.browser,r.referrer].filter(Boolean).join(' · '),'origin'));
      if(r.reason)title.append(node('span',r.reason,'why'));
      line.append(node('time',date(r.stamp)),node('b',String(r.status),r.status>=500?'danger':r.status>=400?'bad':''),
        title,node('span',r.ip?[r.country,r.tag?'#'+r.tag:''].filter(Boolean).join(' '):source(r),'addr'),
@@ -180,7 +270,8 @@
    $('Pause').textContent=paused?'继续':'暂停'
  }
  function clear(){
-   for(const id of ['Metrics','Chart','Status','Sources','History','Log','Info','Meta','Site'])$(id).replaceChildren();
+   pages={};chosen='home';
+   for(const id of ['Metrics','Chart','Status','Sources','History','Log','Info','Meta','Site','Pages','Dimension','Breakdown','PathList','OriginTitle','OriginHint'])$(id).replaceChildren();
    $('Edge').hidden=true;lastLog=lastSummary='';following=true;paused=false
  }
  async function load(){
@@ -189,6 +280,7 @@
    const deadline=setTimeout(()=>controller.abort(),8500);
    try{
      const args={window:range.value,filter:filter.value};
+     if(phone&&entering){args.entered=true;entering=false}
      const r=await fetch(phone?'/control':'/traffic/data?'+new URLSearchParams(args),{
        cache:'no-store',signal:controller.signal,...(phone?{method:'POST',headers:{'Content-Type':'application/json','X-Control':'1'},body:JSON.stringify({op:'traffic',...args})}:{})});
      if(generation!==epoch)return;
@@ -207,7 +299,7 @@
  $('Follow').onclick=()=>{log.scrollTop=log.scrollHeight;reload()};
  range.onchange=filter.onchange=reload;$('Reload').onclick=reload;
  window.toggleTraffic=on=>{
-   epoch++;busy=false;active=on;$('').hidden=!on;clearInterval(timer);
+   epoch++;busy=false;active=on;entering=phone&&on;$('').hidden=!on;clearInterval(timer);
    if(on){load();timer=setInterval(load,3000)}else clear()
  };
  window.refreshTraffic=load;
